@@ -1,0 +1,3959 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="UTF-8">
+  <title>FishFlow</title>
+  <style>
+    :root {
+      --bg-main: #09090b;
+      --bg-card: rgba(24, 24, 27, 0.75);
+      --bg-card-hover: rgba(39, 39, 42, 0.85);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --color-primary: #2563eb;
+      --color-primary-hover: #1d4ed8;
+      /* Semantic colours are quiet: they only mean done, attention or failed. */
+      --color-success: #57b87a;
+      --color-warning: #d8ab45;
+      --color-danger: #d97068;
+      --text-main: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      /* One easing curve. Feedback is a short colour or surface change; an
+         entering panel fades and rises a few pixels. Nothing overshoots. */
+      --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-width: 320px;
+      max-width: 100%;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg-main);
+      color: var(--text-main);
+      overflow-x: hidden;
+      font-size: 14px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .logo-container {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* The fish.audio waveform, from the same vector the toolbar icons are built
+       from. The vector is used rather than the PNG because it stays crisp at any
+       zoom and has no tile padding to shrink it inside the 22px box. The panel is
+       dark, so the white mark reads without a tile behind it. */
+    .brand-mark {
+      /* 28px is as large as this can go while the header still fits on one line
+         in a 420px-wide panel; 30px wraps the credits badge onto a second row. */
+      width: 28px;
+      height: 28px;
+      display: block;
+      flex: 0 0 auto;
+    }
+
+    .logo-icon {
+      font-size: 18px;
+      color: var(--color-primary);
+    }
+
+    .header h1 {
+      font-size: 18px;
+      font-weight: 500;
+      letter-spacing: 0;
+      color: var(--text-main);
+    }
+
+    /* The version is quiet meta text, not a badge. */
+    .version-badge {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 1;
+      color: var(--text-muted);
+      background: transparent;
+      border: 0;
+      padding: 2px 0;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      transition: color 0.15s var(--ease-out);
+    }
+
+    .version-badge:hover {
+      color: var(--text-main);
+    }
+
+    .version-badge:active {
+      transform: scale(0.97);
+    }
+
+    .app-status-badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-color);
+      font-weight: 400;
+      transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    /* The dot is the one live indicator on the panel. It carries the state,
+       so the word beside it can stay neutral. */
+    .app-status-badge.connected {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border-color);
+    }
+
+    .app-status-badge.connected::before {
+      content: "";
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      background-color: var(--color-success);
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+
+    /* The Connected badge is two-state only: grey at rest, green when
+       connected. Low credits are carried by the Credits pill instead, so a
+       low balance can never look like a broken connection. */
+
+    /* Card Wrapper */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 16px;
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+      transition: background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out);
+    }
+
+    /* Upload Area */
+    .upload-section {
+      position: relative;
+    }
+
+    .file-input-wrapper {
+      position: relative;
+      width: 100%;
+    }
+
+    .file-input-wrapper input[type=file] {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+      z-index: 2;
+    }
+
+    .file-input-label {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 12px 16px;
+      border: 2px dashed rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      text-align: center;
+      transition: background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .file-input-wrapper:hover .file-input-label {
+      border-color: var(--color-primary);
+      background: rgba(10, 132, 255, 0.05);
+    }
+
+    .file-input-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      color: var(--text-main);
+    }
+
+    .upload-icon {
+      font-size: 18px;
+      color: var(--text-secondary);
+      transition: transform 0.3s ease;
+      display: inline-block;
+    }
+
+    .file-input-wrapper:hover .upload-icon {
+      transform: scale(1.1);
+      color: var(--color-primary);
+    }
+
+    .file-input-label small {
+      color: var(--text-secondary);
+      font-size: 11px;
+    }
+
+    /* Tab scoping for the controls that sit at body level.
+       The chunk preview belongs to the Control form, but it is a direct child of
+       <body> rather than of mainQueueContainer. That placement is why it has to
+       be scoped here by hand. The panel sets data-tab on <body>, and this rule
+       hides the Control-only piece elsewhere.
+       !important is deliberate: the app toggles inline display on these elements
+       as content changes, and on the Control tab no rule applies, so its own logic
+       still runs untouched.
+       Start, Queue, undo/redo and the chunk counter live in the script card's own
+       toolbar, so they travel with mainQueueContainer and need no scoping. */
+    body:not([data-tab="queue"]) #chunkList,
+    body:not([data-tab="queue"]) #creditWarningCard {
+      display: none !important;
+    }
+
+    /* Batch cards on the Queue tab — TurboFlow's card shape.
+       One flat panel. The header reads number · prefix · done/total · state, with
+       a muted facts line under it and a hairline progress track. Plain rows that
+       only grow buttons on hover. No stacked coloured pills, no boxed rows. */
+    .batch-card {
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 14px;
+      background: rgba(30, 31, 32, 0.78);
+      margin-bottom: 6px;
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+    .batch-card:hover { border-color: rgba(255, 255, 255, 0.1); }
+
+    /* The border alone marks the live batch. A wash tinted a 34-row card olive;
+       the RUNNING badge, the bar and the pause/stop icons already answer
+       "which one is going". */
+    .batch-card.st-running   { border-color: rgba(255, 214, 10, 0.22); }
+    .batch-card.st-done      { border-color: rgba(48, 209, 88, 0.18); }
+    .batch-card.st-partial   { border-color: rgba(255, 214, 10, 0.14); }
+    .batch-card.st-failed    { border-color: rgba(255, 69, 58, 0.2); }
+    .batch-card.st-stopped   { border-color: rgba(142, 142, 150, 0.18); opacity: 0.85; }
+    /* Suspended because the panel is closed: parked on purpose, so blue rather
+       than the running yellow. */
+    .batch-card.st-suspended { border-color: rgba(10, 132, 255, 0.25); }
+    /* Parked for credits by the queue itself. Blue like a pause, and NOT dimmed
+       like .st-stopped: the batch is holding its place, not dead. */
+    .batch-card.st-parked { border-color: rgba(10, 132, 255, 0.22); }
+    /* A refreshed card is a surface step, not a flash of light. */
+    .batch-card.flash { border-color: rgba(255, 255, 255, 0.2); }
+
+    /* v4.11.0: select mode, copy, the footer groups. */
+    .batch-hdr-actions button.active { color: #8ec5ff; background: rgba(37, 99, 235, 0.16); }
+    .batch-selbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 4px 10px; border-top: 1px solid rgba(255, 255, 255, 0.05); background: rgba(37, 99, 235, 0.06); }
+    .batch-selcount { font-size: 10.5px; color: var(--text-secondary); margin-right: 4px; font-variant-numeric: tabular-nums; }
+    .bp-check { flex-shrink: 0; margin: 0; cursor: pointer; accent-color: #2563eb; }
+    .bp-row.bp-selected { background: rgba(37, 99, 235, 0.08); }
+    .queue-more-wrap { position: relative; display: inline-flex; }
+    .queue-more-menu { position: absolute; right: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; min-width: 210px; padding: 4px; background: #1c1c1e; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); z-index: 50; }
+    .queue-more-menu[hidden] { display: none; }
+    .queue-more-menu button { text-align: left; padding: 7px 10px; border: none; border-radius: 7px; background: transparent; color: var(--text-main); font-family: inherit; font-size: 12px; cursor: pointer; }
+    .queue-more-menu button:hover { background: rgba(255, 255, 255, 0.07); }
+
+    .batch-hdr {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: background-color 0.12s;
+    }
+    .batch-hdr:hover { background: rgba(255, 255, 255, 0.02); }
+
+    .batch-caret {
+      flex-shrink: 0;
+      color: var(--text-muted);
+      transition: transform 0.2s;
+    }
+    .batch-card.collapsed .batch-caret { transform: rotate(-90deg); }
+
+    .batch-hdr-info { flex: 1; min-width: 0; }
+    .batch-hdr-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .batch-count {
+      flex-shrink: 0;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .batch-count.full { color: var(--color-success); }
+
+    /* State reads as a quiet word, not a siren. */
+    .batch-tag {
+      flex-shrink: 0;
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 100px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .tag-pending   { background: rgba(154, 160, 166, 0.12); color: #9aa0a6; }
+    .tag-running   { background: rgba(255, 214, 10, 0.12);  color: var(--color-warning); }
+    .tag-done      { background: rgba(48, 209, 88, 0.15);   color: var(--color-success); }
+    /* INCOMPLETE is amber, not the running yellow-green: finished, with holes. */
+    .tag-partial   { background: rgba(255, 214, 10, 0.12);  color: var(--color-warning); }
+    .tag-failed    { background: rgba(255, 69, 58, 0.15);   color: var(--color-danger); }
+    .tag-stopped   { background: rgba(142, 142, 150, 0.14); color: #a9a9b2; }
+    .tag-suspended { background: rgba(10, 132, 255, 0.14);  color: #64b5ff; }
+    .tag-held      { background: rgba(142, 142, 150, 0.14); color: #b8b8c0; }
+    /* Parked by the queue for lack of credits — waiting, not broken, and it will
+       resume on its own, so it reads blue rather than grey "Stopped". */
+    .tag-deferred  { background: rgba(10, 132, 255, 0.14);  color: #64b5ff; }
+
+    /* Live time-to-finish, right beside the state it belongs to. */
+    .batch-eta {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 500;
+      color: #fdd663;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* One muted line of facts, separated by middots — not a row of pills. Every
+       chip used to carry its own background, which is what made a card look
+       busy before a single chunk had run. */
+    .batch-hdr-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      margin-top: 3px;
+      font-size: 10px;
+      line-height: 1.4;
+      color: var(--text-muted);
+    }
+    .bm { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .bm.bad { color: var(--color-danger); }
+    .bm.warn { color: var(--color-warning); }
+    .bm-sep { opacity: 0.45; }
+
+    /* Batch actions: round, borderless, dim until hovered — TurboFlow's header
+       button idiom. */
+    .batch-hdr-actions { display: flex; gap: 2px; flex-shrink: 0; }
+    .batch-hdr-actions button {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: background-color 0.12s, color 0.12s;
+    }
+    .batch-hdr-actions button:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-main); }
+    .batch-hdr-actions button.danger:hover { background: rgba(255, 69, 58, 0.12); color: #ff6961; }
+    .batch-hdr-actions button:disabled { opacity: 0.3; cursor: not-allowed; }
+    .batch-hdr-actions button:disabled:hover { background: transparent; color: var(--text-muted); }
+
+    /* Progress: hairline track, visible even at 0%, number on the right. */
+    .batch-prog {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 12px 9px;
+    }
+    .batch-pbar {
+      flex: 1;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 100px;
+      overflow: hidden;
+    }
+    .batch-pfill {
+      height: 100%;
+      border-radius: 100px;
+      transition: width 0.4s ease;
+      min-width: 0;
+    }
+    .pf-done    { background: #30d158; }
+    .pf-running { background: #ffd60a; }
+    .pf-failed  { background: #ff453a; }
+    .pf-partial { background: #b8bfcd; }
+    .pf-stopped { background: #8e8e96; }
+    .pf-pending { background: #8e8e96; }
+
+    .batch-pct {
+      flex-shrink: 0;
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      min-width: 30px;
+      text-align: right;
+    }
+    .pct-done    { color: #30d158; }
+    .pct-running { color: #ffd60a; }
+    .pct-failed  { color: #ff6961; }
+    .pct-partial { color: #b8bfcd; }
+
+    /* Rows: number, text, chars, state. A list inside the panel, not a stack of
+       bordered boxes. */
+    .batch-chunks { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+    .bp-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      font-size: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+      transition: background-color 0.1s;
+    }
+    .bp-row:last-child { border-bottom: none; }
+    .bp-row:hover { background: rgba(255, 255, 255, 0.02); }
+
+    .bp-num {
+      flex-shrink: 0;
+      width: 20px;
+      text-align: right;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .bp-text {
+      flex: 1;
+      min-width: 0;
+      padding: 2px 4px;
+      color: #c4c7c5;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bp-err { color: #ff6961; }
+    /* The per-row character count. Same chip as the batch prefix above it — a
+       real border, not a grey suffix — one step smaller, so a row reads
+       "text · 157 · Generated" and the length is measurable at a glance. */
+    .bp-chars {
+      flex-shrink: 0;
+      min-width: 32px;
+      padding: 1px 6px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text-muted);
+      font-size: 10px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.5;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .bp-chars.warn {
+      color: var(--color-danger);
+      border-color: rgba(255, 69, 58, 0.42);
+      background: rgba(255, 69, 58, 0.07);
+    }
+
+    .bp-status {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 100px;
+      white-space: nowrap;
+    }
+    .bp-status.pending    { color: #9aa0a6; background: rgba(154, 160, 166, 0.1); }
+    .bp-status.generating { color: #ffd60a; background: rgba(255, 214, 10, 0.1); }
+    .bp-status.completed  { color: var(--color-success); background: rgba(48, 209, 88, 0.1); }
+    .bp-status.failed     { color: #ff6961; background: rgba(255, 69, 58, 0.1); }
+    .bp-status.deferred   { color: #64b5ff; background: rgba(10, 132, 255, 0.1); }
+    .bp-status.stopped    { color: #a9a9b2; background: rgba(142, 142, 150, 0.12); }
+
+    /* Row actions stay out of the way until the row is hovered, so the list
+       reads as text rather than as a wall of buttons. */
+    .bp-actions {
+      display: flex;
+      gap: 2px;
+      flex-shrink: 0;
+      opacity: 0;
+      transition: opacity 0.12s;
+    }
+    .bp-row:hover .bp-actions { opacity: 1; }
+    .bp-actions button {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: background-color 0.12s, color 0.12s;
+    }
+    .bp-actions button:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-main); }
+    .bp-actions button.danger:hover { background: rgba(255, 69, 58, 0.12); color: #ff6961; }
+    .bp-actions button:disabled { opacity: 0.3; cursor: not-allowed; }
+    .bp-actions button:disabled:hover { background: transparent; color: var(--text-muted); }
+
+    /* Open editor: the row itself grows into a small form. */
+    .bp-row.bp-editing {
+      display: block;
+      padding: 8px 12px 10px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .bp-edit-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .bp-edit-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+    .bp-edit-actions {
+      margin-top: 5px;
+      justify-content: flex-end;
+      opacity: 1;
+    }
+
+    /* Footer: TurboFlow's row of small text buttons, inside the open body so a
+       collapsed card is a header and nothing else. */
+    .batch-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      background: rgba(0, 0, 0, 0.12);
+    }
+    .bf-group { display: flex; gap: 2px; flex-wrap: wrap; }
+    .bf-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border: none;
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.12s, color 0.12s;
+    }
+    .bf-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text-main); }
+    .bf-btn.primary { color: #8ec5ff; }
+    .bf-btn.primary:hover { background: rgba(37, 99, 235, 0.14); color: #c7ddff; }
+    .bf-btn.danger { color: #ff6961; }
+    .bf-btn.danger:hover { background: rgba(255, 69, 58, 0.12); color: #ff8a84; }
+    .bf-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .bf-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    /* Square icon button, shared by the batch action row and the Queue header, so
+       the two button families stay the same shape. */
+    .icon-sq {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 5px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .icon-sq:hover { background: rgba(255, 255, 255, 0.1); color: var(--text-main); }
+    .icon-sq:disabled { opacity: 0.35; cursor: not-allowed; }
+    .icon-sq:disabled:hover { background: rgba(255, 255, 255, 0.05); color: var(--text-secondary); border-color: var(--border-color); }
+    .icon-sq.danger { color: #ff6961; border-color: rgba(255, 69, 58, 0.3); }
+    .icon-sq.danger:hover { background: rgba(255, 69, 58, 0.15); color: #ff6961; }
+    .icon-sq.primary { color: #64b5ff; border-color: rgba(10, 132, 255, 0.4); }
+    .icon-sq.primary:hover { background: rgba(10, 132, 255, 0.16); color: #8ec5ff; }
+
+    /* PNG trash/recycle glyphs. These cannot inherit currentColor the way the
+       inline SVGs did, so hover and disabled feedback is done on the <img>
+       itself: dim at rest, full strength on hover, and filtered to grey when the
+       button is disabled. 15px sits inside the 22px box with room to breathe. */
+    .icon-img {
+      width: 15px;
+      height: 15px;
+      display: block;
+      opacity: 0.75;
+      transition: opacity 0.15s, filter 0.15s;
+      -webkit-user-drag: none;
+      user-select: none;
+    }
+    .icon-sq:hover .icon-img { opacity: 1; }
+    .icon-sq:disabled .icon-img { opacity: 0.28; filter: grayscale(1); }
+    .icon-img-lg { width: 13px; height: 13px; opacity: 0.85; }
+
+    /* Trash bin. */
+    .trash-bin { position: relative; }
+    .trash-badge {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      min-width: 14px;
+      height: 14px;
+      padding: 0 3px;
+      border-radius: 7px;
+      background: var(--color-danger);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 14px;
+      text-align: center;
+      box-shadow: 0 0 0 1.5px #0f1115;
+    }
+    #trashToggleBtn[aria-expanded="true"] {
+      background: rgba(37, 99, 235, 0.18);
+      color: var(--color-primary);
+      border-color: rgba(37, 99, 235, 0.5);
+    }
+
+    #trashPanel { margin-top: 2px; }
+    .trash-panel {
+      border: 1px dashed rgba(255, 69, 58, 0.28);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.02);
+      padding: 8px 9px 9px;
+    }
+    .trash-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 7px;
+    }
+    .trash-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-main);
+    }
+    .trash-note {
+      flex: 1;
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+    .trash-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .trash-row:first-child { border-top: none; }
+    .trash-info { flex: 1; min-width: 0; }
+    .trash-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .trash-meta { font-size: 10px; color: var(--text-secondary); opacity: 0.75; }
+    .trash-actions { display: flex; gap: 3px; flex-shrink: 0; }
+    .trash-empty {
+      font-size: 11px;
+      color: var(--text-secondary);
+      text-align: center;
+      padding: 10px 4px;
+    }
+
+    .batch-chunk-row { display: flex; align-items: center; gap: 6px; }
+    .batch-chunk-row .chunk-actions { display: flex; gap: 2px; flex-shrink: 0; }
+
+    /* Round icon buttons, in the TurboFlow idiom: no border, no fill, dim until
+       hovered, circular, and a tint that only appears on hover for the destructive
+       one so the row does not look alarmed at rest. */
+    .chunk-ibtn {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border: none;
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-secondary);
+      opacity: 0.5;
+      cursor: pointer;
+      transition: background-color 0.12s, color 0.12s, opacity 0.12s;
+    }
+    .chunk-item:hover .chunk-ibtn { opacity: 0.85; }
+    .chunk-ibtn:hover {
+      background: rgba(255, 255, 255, 0.09);
+      color: var(--text-main);
+      opacity: 1;
+    }
+    .chunk-ibtn.danger:hover {
+      background: rgba(255, 69, 58, 0.14);
+      color: #ff6961;
+    }
+    .chunk-ibtn.primary { color: var(--color-primary); opacity: 0.9; }
+    .chunk-ibtn.primary:hover {
+      background: rgba(10, 132, 255, 0.16);
+      color: #64b5ff;
+    }
+    .chunk-ibtn:disabled { opacity: 0.22; cursor: not-allowed; }
+    .chunk-ibtn:disabled:hover { background: transparent; color: var(--text-secondary); }
+
+    .batch-chunk-row .chunk-edit-actions {
+      margin-top: 5px;
+      gap: 2px;
+      justify-content: flex-end;
+    }
+
+
+    .chunk-edit-area {
+      width: 100%;
+      min-height: 70px;
+      margin: 4px 0;
+      padding: 6px;
+      font-size: 11px;
+      font-family: inherit;
+      color: var(--text-main);
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid var(--color-primary);
+      border-radius: 6px;
+      resize: vertical;
+    }
+
+    /* Activity Log (v4.9.4) — TurboFlow-style console. The old boxed rows are
+       gone: a flat monospace list reads like a console, and the pills, search
+       and icon actions sit directly above it instead of inside a card header. */
+    .log-panel { margin-bottom: 8px; }
+    /* Already-on-disk review (v4.12.4). Sits under the header so it is visible from
+       every tab: the run is parked until it is answered, and the whole point is that
+       nobody pays twice for the same line. */
+    .review-banner {
+      margin: 0 12px 8px;
+      padding: 10px 12px;
+      border: 1px solid rgba(216, 171, 69, 0.45);
+      border-left: 3px solid var(--color-warning);
+      border-radius: 10px;
+      background: rgba(216, 171, 69, 0.10);
+    }
+    .review-head { display: flex; gap: 8px; align-items: flex-start; }
+    .review-mark { color: var(--color-warning); flex: 0 0 auto; margin-top: 1px; }
+    .review-copy { min-width: 0; flex: 1; }
+    .review-title { font-size: 12px; font-weight: 600; color: var(--text-main); line-height: 1.35; }
+    .review-sub { font-size: 10px; color: var(--text-secondary); margin-top: 2px; line-height: 1.4; }
+    .review-text {
+      margin: 7px 0 0;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.28);
+      color: var(--text-secondary);
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      line-height: 1.45;
+      max-height: 54px;
+      overflow: hidden;
+    }
+    .review-actions { display: flex; gap: 6px; margin-top: 8px; }
+    .review-btn {
+      flex: 1;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-family: inherit;
+      border-radius: 7px;
+      cursor: pointer;
+      border: 1px solid var(--border-color);
+      background: transparent;
+      color: var(--text-secondary);
+    }
+    .review-btn:hover { color: var(--text-main); border-color: var(--text-muted); }
+    .review-keep { border-color: rgba(87, 184, 122, 0.55); color: var(--color-success); }
+    .review-redo { border-color: rgba(216, 171, 69, 0.55); color: var(--color-warning); }
+    .log-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .log-filters {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      min-width: 0;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 3px;
+      border-radius: 100px;
+      border: 1px solid var(--border-color);
+      background: rgba(30, 31, 32, 0.9);
+    }
+    .log-filters::-webkit-scrollbar { display: none; }
+    .log-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 9px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 1.2;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s, color 0.15s;
+    }
+    .log-filter:hover { color: var(--text-main); }
+    .log-filter.active {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-main);
+    }
+    /* A count is quiet text in a fixed column, not a glowing pill. */
+    .log-filter-count {
+      min-width: 12px;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .log-filter.active .log-filter-count { color: var(--text-secondary); }
+    .log-filter-count-red { color: var(--color-danger); }
+    .log-actions {
+      display: flex;
+      gap: 2px;
+      margin-left: auto;
+    }
+    .log-action-btn {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s;
+    }
+    .log-action-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-main);
+    }
+    .log-action-btn.active {
+      color: #64b5ff;
+      background: rgba(37, 99, 235, 0.15);
+    }
+    .log-action-btn.log-action-danger:hover {
+      background: rgba(255, 69, 58, 0.15);
+      color: #ff6961;
+    }
+    .log-action-btn svg { width: 18px; height: 18px; }
+    .log-search-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .log-search-box {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 100px;
+      border: 1px solid var(--border-color);
+      background: rgba(30, 31, 32, 0.9);
+      transition: border-color 0.2s;
+    }
+    .log-search-box:focus-within { border-color: var(--color-primary); }
+    .log-search-input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12px;
+    }
+    .log-search-input::placeholder { color: var(--text-muted); }
+    .log-source-select {
+      width: auto;
+      max-width: 125px;
+      padding: 5px 8px;
+      border-radius: 100px;
+      border: 1px solid var(--border-color);
+      background: rgba(30, 31, 32, 0.9);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .log-source-select:focus { outline: none; border-color: var(--color-primary); }
+    .log-list {
+      max-height: 62vh;
+      overflow-y: auto;
+      padding: 8px 0;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      background: rgba(30, 31, 32, 0.78);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 11px;
+    }
+    .log-entry {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 4px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+      line-height: 1.5;
+      word-break: break-word;
+      transition: background-color 0.1s;
+    }
+    .log-entry:last-child { border-bottom: none; }
+    .log-entry:hover { background: rgba(255, 255, 255, 0.025); }
+    .log-time {
+      flex-shrink: 0;
+      width: 68px;
+      color: var(--text-muted);
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .log-msg { flex: 1; min-width: 0; color: var(--text-secondary); }
+    /* One line icon per row, 14px and one stroke, so every message starts
+       in the same column and no marker shouts for attention. */
+    .log-mark {
+      flex: 0 0 14px;
+      width: 14px;
+      height: 14px;
+      margin-top: 2px;
+      color: var(--text-muted);
+      user-select: none;
+    }
+    .log-mark svg { display: block; width: 14px; height: 14px; }
+    /* Category colour (v4.12.3). Every INFO row used to be the same grey, so a
+       run read as one wall of text. One accent per kind of work: icon, a 2px
+       left rule, and — for the lines that matter — the message itself. The level
+       rules below come later and win, so a warning stays yellow and a failure
+       stays red whatever produced it. Pause, input and system rows keep their
+       grey text on purpose: they are the filler between the real events. */
+    .log-entry.cat-submit     { --cat: #6ea8fe; --cat-rule: rgba(110, 168, 254, 0.45); }
+    .log-entry.cat-generation { --cat: #b98cf5; --cat-rule: rgba(185, 140, 245, 0.45); }
+    .log-entry.cat-download   { --cat: #4ec9a8; --cat-rule: rgba(78, 201, 168, 0.45); }
+    .log-entry.cat-pause      { --cat: #8b93a7; --cat-rule: rgba(139, 147, 167, 0.35); }
+    .log-entry.cat-stop       { --cat: #e08a4b; --cat-rule: rgba(224, 138, 75, 0.45); }
+    .log-entry.cat-credits    { --cat: #e0b64a; --cat-rule: rgba(224, 182, 74, 0.45); }
+    .log-entry.cat-page       { --cat: #58c4dc; --cat-rule: rgba(88, 196, 220, 0.40); }
+    .log-entry.cat-input      { --cat: #9aa4b2; --cat-rule: rgba(154, 164, 178, 0.28); }
+    .log-entry.cat-system     { --cat: #7f8794; --cat-rule: rgba(127, 135, 148, 0.28); }
+    .log-entry[class*="cat-"] {
+      border-left: 2px solid var(--cat-rule);
+      padding-left: 10px;
+    }
+    .log-entry[class*="cat-"] .log-mark { color: var(--cat); }
+    .log-entry.cat-submit .log-msg,
+    .log-entry.cat-generation .log-msg,
+    .log-entry.cat-download .log-msg,
+    .log-entry.cat-stop .log-msg,
+    .log-entry.cat-credits .log-msg,
+    .log-entry.cat-page .log-msg { color: var(--cat); }
+    .log-entry.lvl-warn .log-mark  { color: var(--color-warning); }
+    .log-entry.lvl-error .log-mark { color: var(--color-danger); }
+    .log-entry.lvl-success .log-mark { color: var(--color-success); }
+    .log-entry.lvl-success .log-msg { color: var(--text-main); }
+    .log-entry.lvl-warn .log-msg { color: var(--color-warning); }
+    .log-entry.lvl-error .log-msg { color: var(--color-danger); }
+    .log-entry.lvl-warn {
+      border-left: 2px solid rgba(255, 214, 10, 0.35);
+      padding-left: 10px;
+    }
+    .log-entry.lvl-error {
+      border-left: 2px solid rgba(255, 69, 58, 0.5);
+      padding-left: 10px;
+    }
+    .log-empty-state {
+      display: none;
+      padding: 28px 12px;
+      color: var(--text-muted);
+      font-size: 12px;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .log-footnote {
+      margin-top: 8px;
+      color: var(--text-secondary);
+      font-size: 10px;
+      text-align: center;
+    }
+
+    /* Queue toolbar (v4.14.0) — one thin row instead of three stacked boxes.
+       The counts are plain muted text with coloured numbers, so the eye lands on
+       the two that matter (running, failed) and skips the rest. */
+    .queue-topline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 26px;
+      margin-bottom: 6px;
+      padding: 0 2px;
+    }
+    .queue-stats {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      min-width: 0;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .qstat { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .qstat[hidden] { display: none; }
+    .qstat b { color: var(--text-secondary); font-weight: 600; margin-right: 1px; }
+    .qstat.run b { color: var(--color-warning); }
+    .qstat.ok b { color: var(--color-success); }
+    .qstat.bad b { color: var(--color-danger); }
+
+    .queue-pause-btn {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border: 1px solid transparent;
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .queue-pause-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text-main); }
+    .queue-pause-btn[hidden] { display: none; }
+    .queue-pause-btn[aria-pressed="true"] {
+      color: #8ec5ff;
+      border-color: rgba(37, 99, 235, 0.4);
+      background: rgba(37, 99, 235, 0.12);
+    }
+    .queue-pause-btn .qp-play { display: none; }
+    .queue-pause-btn[aria-pressed="true"] .qp-pause { display: none; }
+    .queue-pause-btn[aria-pressed="true"] .qp-play { display: block; }
+
+    /* The explanation line. Only appears when the queue cannot make progress on
+       its own, so a healthy queue never shows it. */
+    .queue-state-line {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding: 5px 10px;
+      border-left: 2px solid rgba(255, 214, 10, 0.45);
+      border-radius: 0 6px 6px 0;
+      background: rgba(255, 214, 10, 0.05);
+      font-size: 10.5px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+    .queue-state-line[hidden] { display: none; }
+    .queue-state-line.paused {
+      border-left-color: rgba(37, 99, 235, 0.6);
+      background: rgba(37, 99, 235, 0.07);
+    }
+    .queue-state-title { flex-shrink: 0; color: var(--text-main); font-weight: 600; }
+    .queue-state-detail { color: var(--text-secondary); }
+    .batch-search-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .batch-search-box {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border: 1px solid var(--border-color);
+      border-radius: 100px;
+      background: rgba(30, 31, 32, 0.8);
+      transition: border-color 0.2s;
+    }
+    .batch-search-box:focus-within { border-color: var(--color-primary); }
+    .batch-search-input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12px;
+    }
+    .batch-search-input::placeholder { color: var(--text-muted); }
+    .queue-sort-btn {
+      flex-shrink: 0;
+      min-width: 58px;
+      padding: 5px 11px;
+      border: 1px solid var(--border-color);
+      border-radius: 100px;
+      background: rgba(30, 31, 32, 0.8);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s;
+    }
+    .queue-sort-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+    }
+    .batch-card.bc-hidden { display: none; }
+    .batch-global-actions {
+      position: sticky;
+      bottom: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+      padding: 10px 0 4px;
+      border-top: 1px solid var(--border-color);
+      background: var(--bg-main);
+    }
+    .batch-global-left,
+    .batch-global-right {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .queue-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 7px 11px;
+      border: 1px solid var(--border-color);
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .queue-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+    }
+    .queue-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .queue-btn.primary {
+      color: #8ec5ff;
+      border-color: rgba(37, 99, 235, 0.45);
+      background: rgba(37, 99, 235, 0.12);
+    }
+    .queue-btn.primary:hover:not(:disabled) {
+      background: rgba(37, 99, 235, 0.2);
+      color: #c7ddff;
+    }
+    .queue-btn.danger {
+      color: #ff6961;
+      border-color: rgba(255, 69, 58, 0.3);
+    }
+    .queue-btn.danger:hover:not(:disabled) {
+      background: rgba(255, 69, 58, 0.14);
+      color: #ff8a84;
+    }
+    .queue-btn svg { width: 13px; height: 13px; }
+    .queue-empty-state {
+      display: none;
+      padding: 34px 14px;
+      color: var(--text-muted);
+      font-size: 12px;
+      line-height: 1.5;
+      text-align: center;
+    }
+    .queue-empty-state svg {
+      width: 34px;
+      height: 34px;
+      margin-bottom: 8px;
+      color: var(--text-secondary);
+      opacity: 0.45;
+    }
+    .queue-empty-title {
+      margin-bottom: 3px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .queue-empty-hint { color: var(--text-muted); font-size: 11px; }
+
+    /* Drag & Drop Text Import */
+    .drop-wrap {
+      position: relative;
+    }
+
+    .drop-target {
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .drop-wrap.drag-over .drop-target {
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.18);
+    }
+
+    /* The whole Text Input tab is the drop target, so show it. */
+    .tab-content.drag-over {
+      outline: 2px dashed var(--color-primary);
+      outline-offset: 6px;
+      border-radius: 10px;
+      background: rgba(10, 132, 255, 0.04);
+    }
+
+    .tab-content.drag-invalid {
+      outline: 2px dashed #ff453a;
+      outline-offset: 6px;
+      border-radius: 10px;
+      background: rgba(255, 69, 58, 0.04);
+    }
+
+    .drop-wrap.drag-invalid .drop-target {
+      border-color: #ff453a;
+      box-shadow: 0 0 0 3px rgba(255, 69, 58, 0.18);
+    }
+
+    .drop-overlay {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      pointer-events: none;
+      border-radius: 8px;
+      background: rgba(10, 132, 255, 0.12);
+      border: 2px dashed var(--color-primary);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 500;
+      z-index: 3;
+    }
+
+    .drop-wrap.drag-over .drop-overlay { display: flex; }
+    .drop-wrap.drag-invalid .drop-overlay {
+      display: flex;
+      background: rgba(255, 69, 58, 0.12);
+      border-color: #ff453a;
+    }
+
+    .drop-overlay small {
+      font-size: 10px;
+      font-weight: 400;
+      color: var(--text-secondary);
+    }
+
+    .drop-status {
+      display: none;
+      margin-top: 8px;
+      padding: 7px 10px;
+      font-size: 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-secondary);
+    }
+
+    .drop-status.visible { display: block; }
+    .drop-status.ok { border-color: rgba(48, 209, 88, 0.5); color: #30d158; }
+    .drop-status.err { border-color: rgba(255, 69, 58, 0.5); color: #ff6961; }
+    /* Loaded fine, but not ready to generate: a raw cut list still has its
+       "Cut N:" labels and quotes in it. Deliberately the same red as .err even
+       though nothing failed, so it reads as "a step is left" and is never mistaken
+       for a finished load. Kept as its own class so the call site says what it
+       means. */
+    .drop-status.todo { border-color: rgba(255, 69, 58, 0.5); color: #ff6961; }
+
+    /* ---- Multi-file drop review (v4.13.0) --------------------------------
+       Shown before anything is queued when two or more script files are dropped.
+       One row per file, in the order the batches will run, with the prefix each
+       batch will carry. The list scrolls; the header and footer stay put so the
+       Add button is always reachable however many files were dropped. */
+    .drop-review-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(0, 0, 0, 0.62);
+    }
+
+    .drop-review {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 100%;
+      max-height: calc(100vh - 32px);
+      background: #1c1c1e;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+    }
+
+    .dr-head {
+      padding: 11px 12px 9px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .dr-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .dr-sub {
+      margin-top: 3px;
+      font-size: 10.5px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+
+    .dr-list {
+      display: flex;
+      flex: 1 1 auto;
+      /* Without min-height:0 a flex child refuses to shrink below its content,
+         so a long drop would push the footer (and the Add button) out of the
+         panel instead of scrolling the list. */
+      min-height: 0;
+      flex-direction: column;
+      gap: 3px;
+      padding: 7px;
+      overflow-y: auto;
+    }
+
+    .dr-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 7px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid transparent;
+      overflow: hidden;
+      transition: background-color 0.12s var(--ease-out);
+    }
+
+    .dr-row:hover { background: rgba(255, 255, 255, 0.06); }
+
+    .dr-num {
+      flex: 0 0 auto;
+      width: 14px;
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      text-align: right;
+    }
+
+    .dr-info { flex: 1 1 auto; min-width: 0; }
+
+    .dr-name {
+      font-size: 11.5px;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dr-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      margin-top: 2px;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .dr-prefix {
+      padding: 0 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-secondary);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dr-prefix.none { background: transparent; padding: 0; color: var(--text-muted); }
+
+    .dr-warn { color: #ff6961; }
+
+    .dr-move { display: flex; flex: 0 0 auto; gap: 1px; }
+
+    .dr-move button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background-color 0.12s var(--ease-out), color 0.12s var(--ease-out);
+    }
+
+    .dr-move button:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-main);
+    }
+
+    .dr-move button:disabled { opacity: 0.22; cursor: default; }
+
+    .dr-move button.dr-remove:hover {
+      background: rgba(255, 69, 58, 0.16);
+      color: #ff6961;
+    }
+
+    .dr-foot {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 9px 12px 12px;
+      border-top: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .dr-total {
+      font-size: 10px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dr-btns { display: flex; gap: 7px; }
+
+    .dr-btns button {
+      min-width: 0;
+      padding: 8px;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 12px;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.12s var(--ease-out);
+    }
+
+    .dr-cancel {
+      flex: 1;
+      border: 1px solid var(--border-color);
+      background: transparent;
+      color: var(--text-main);
+    }
+
+    .dr-cancel:hover { background: rgba(255, 255, 255, 0.06); }
+
+    .dr-add {
+      flex: 1.6;
+      border: 1px solid rgba(37, 99, 235, 0.65);
+      background: rgba(37, 99, 235, 0.16);
+      color: #8ab6ff;
+      font-weight: 600;
+    }
+
+    .dr-add:hover:not(:disabled) { background: rgba(37, 99, 235, 0.26); }
+    .dr-add:disabled { opacity: 0.45; cursor: default; }
+
+    .file-info-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      font-size: 12px;
+      padding: 8px 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+    }
+
+    .file-name {
+      font-weight: 500;
+      color: var(--color-success);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 250px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .clear-btn {
+      color: var(--color-danger);
+      background: transparent;
+      border: none;
+      font-size: 11px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: opacity 0.2s;
+    }
+
+    .clear-btn:hover {
+      opacity: 0.8;
+      text-decoration: underline;
+    }
+
+    /* Configuration Panel */
+    .config-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .config-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .config-toggle-arrow {
+      font-size: 12px;
+      color: var(--text-secondary);
+      transition: transform 0.2s ease;
+    }
+
+    .config-content {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+
+    .config-content.open {
+      /* Tall enough for the full settings list. Each row explains itself on
+         hover, so the list is rows only — no paragraph hints between them. */
+      max-height: 520px;
+    }
+
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .toggle-label {
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    /* Narrator picker — fish.audio's voice pill: avatar, name, chevron. A native
+       <select> cannot show the avatars, so this is a button plus a list. */
+    .narrator-select {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: 170px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-family: inherit;
+      color: var(--text-main);
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.2s, background-color 0.2s;
+    }
+
+    .narrator-select:hover {
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .narrator-chevron {
+      flex: 0 0 auto;
+      color: var(--text-secondary);
+      transition: transform 0.2s ease;
+    }
+
+    .narrator-select.is-open .narrator-chevron {
+      transform: rotate(180deg);
+    }
+
+    .narrator-avatar {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex: 0 0 auto;
+      background: #2c2c2e;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    }
+
+    .narrator-avatar.blank {
+      background: linear-gradient(135deg, #3a3a3c, #1c1c1e);
+    }
+
+    .narrator-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* The narrator list is the same floating listbox as the selects in this
+       drawer (.ff-dd-panel), so it gets the same width, colour, radius and
+       shadow. Only the row content differs: a voice carries its avatar. */
+    .narrator-panel {
+      min-width: 196px;
+    }
+
+    .narrator-panel .narrator-avatar {
+      width: 18px;
+      height: 18px;
+    }
+
+    /* Switch styling (iOS style) */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: #3a3a3c;
+      /* The track only changes colour; the knob slides to match. */
+      transition: background-color 0.2s var(--ease-out);
+      border-radius: 24px;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 20px;
+      width: 20px;
+      left: 2px;
+      bottom: 2px;
+      background-color: white;
+      transition: transform 0.2s var(--ease-out);
+      border-radius: 50%;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+
+    /* On is the one accent, off is a neutral step. Green is reserved for
+       "done" and the connection dot, where it actually carries meaning. */
+    input:checked+.slider {
+      background-color: var(--color-primary);
+    }
+
+    input:focus+.slider {
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.55);
+    }
+
+    input:checked+.slider:before {
+      transform: translateX(20px);
+    }
+
+    /* Input text style */
+    .input-field {
+      width: 100%;
+      padding: 10px 12px;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      color: white;
+      font-family: inherit;
+      font-size: 13px;
+      transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+    }
+
+    .input-field:focus {
+      outline: none;
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.2);
+    }
+
+    .input-field:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Chunk List Preview */
+    .chunk-list-container {
+      height: 180px;
+      min-height: 100px;
+      max-height: 400px;
+      resize: vertical;
+      overflow-y: auto;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.2);
+      margin-bottom: 16px;
+      display: none;
+    }
+
+    .chunk-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-color);
+      transition: background-color 0.2s;
+      gap: 12px;
+    }
+
+    .chunk-item:last-child {
+      border-bottom: none;
+    }
+
+    .chunk-item:hover {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .chunk-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .chunk-status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--text-muted);
+      flex-shrink: 0;
+      transition: background-color 0.2s var(--ease-out);
+    }
+
+    .chunk-status-dot.pending {
+      background-color: var(--text-muted);
+    }
+
+    .chunk-status-dot.processing {
+      background-color: var(--color-primary);
+    }
+
+    .chunk-status-dot.completed {
+      background-color: var(--color-success);
+    }
+
+    .chunk-status-dot.failed {
+      background-color: var(--color-danger);
+    }
+
+    /* Status badges */
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 10px;
+    }
+    .status-badge.pending {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-secondary);
+    }
+    .status-badge.completed {
+      background: rgba(48, 209, 88, 0.12);
+      color: var(--color-success);
+    }
+    .status-badge.failed {
+      background: rgba(255, 69, 58, 0.12);
+      color: var(--color-danger);
+    }
+    /* Held back by a credit shortage, not broken. Blue, not red, on purpose. */
+    .status-badge.deferred {
+      background: rgba(10, 132, 255, 0.14);
+      color: #64b5ff;
+    }
+
+    .retry-icon-btn {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      transition: background-color 0.2s var(--ease-out), color 0.2s var(--ease-out);
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .retry-icon-btn:hover {
+      background: rgba(255, 214, 10, 0.1);
+      border-color: rgba(255, 214, 10, 0.3);
+      color: var(--color-warning);
+    }
+
+    .chunk-meta {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .chunk-text-preview {
+      font-size: 12px;
+      color: #e4e4e7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 200px;
+    }
+
+    .chunk-id {
+      font-size: 10px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .chunk-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* Counts are quiet figures, not badges. Tabular digits keep every cut
+       number in the same column, the panel's one recurring detail. */
+    .char-badge {
+      font-size: 11px;
+      padding: 2px 4px;
+      color: var(--text-muted);
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .char-badge.warning {
+      color: var(--color-danger);
+    }
+
+    /* Active generation card */
+    .progress-section {
+      display: none;
+    }
+
+    .progress-info {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .progress-percentage {
+      color: var(--color-primary);
+      font-weight: 500;
+    }
+
+    .progress-bar-container {
+      height: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--color-primary);
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+
+    .status-text {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid transparent;
+      border-top-color: var(--color-primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: none;
+    }
+
+    .status-spinner.visible {
+      display: inline-block;
+    }
+
+    /* Segmented Control (iOS style capsule) */
+    .segmented-control {
+      display: flex;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 9px;
+      padding: 2px;
+      margin-bottom: 16px;
+      border: 1px solid var(--border-color);
+    }
+
+    .segment-btn {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 12px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.2s var(--ease-out), color 0.16s var(--ease-out),
+        box-shadow 0.2s var(--ease-out), transform 0.14s var(--ease-out);
+    }
+
+    /* Four main tabs have to share one row, so let the label shrink and clip
+       rather than wrap onto a second line. */
+    .segmented-control.main-tabs .segment-btn {
+      font-size: 11px;
+      padding: 6px 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .segment-btn.active {
+      background: rgba(255, 255, 255, 0.12);
+      color: white;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+
+    /* Button Area */
+    .btn-container {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .control-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 12px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      border: none;
+      transition: background-color 0.2s var(--ease-out), color 0.2s var(--ease-out), border-color 0.2s var(--ease-out);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      background: var(--color-primary);
+      color: white;
+    }
+
+    .btn-primary:hover {
+      background: var(--color-primary-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    .btn-primary:disabled {
+      background: #2c2c2e;
+      color: var(--text-muted);
+      box-shadow: none;
+      transform: none;
+      cursor: not-allowed;
+    }
+
+    .btn-outline {
+      background: rgba(255, 255, 255, 0.08);
+      color: white;
+      border: 1px solid var(--border-color);
+    }
+
+    .btn-outline:hover {
+      background: var(--bg-card-hover);
+    }
+
+    .btn-outline:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* .btn is flex: 1 so a primary action spans the panel. A small button alone
+       in a header row would then stretch to the full width, so these opt out and
+       size to their label instead. */
+    .btn-compact {
+      flex: 0 0 auto;
+      width: auto;
+      display: inline-flex;
+    }
+
+    .btn-danger {
+      background: rgba(255, 69, 58, 0.15);
+      color: var(--color-danger);
+      border: 1px solid rgba(255, 69, 58, 0.2);
+    }
+
+    .btn-danger:hover {
+      background: rgba(255, 69, 58, 0.25);
+    }
+
+    /* Yellow submit state: the queue already has work, so this appends. */
+    .btn-warning {
+      background: rgba(255, 214, 10, 0.16);
+      color: var(--color-warning);
+      border: 1px solid rgba(255, 214, 10, 0.4);
+    }
+
+    .btn-warning:hover {
+      background: rgba(255, 214, 10, 0.26);
+      transform: translateY(-1px);
+    }
+
+    .error-card {
+      background: rgba(255, 69, 58, 0.1);
+      border: 1px solid rgba(255, 69, 58, 0.2);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-top: 12px;
+      color: var(--color-danger);
+      font-size: 12px;
+      font-weight: 500;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .clear-text-trash {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-size: 14px;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      transition: background-color 0.2s, color 0.2s;
+      opacity: 0.7;
+    }
+    .clear-text-trash:hover {
+      background-color: rgba(255, 69, 58, 0.15);
+      color: var(--color-danger);
+      opacity: 1;
+    }
+
+    /* Submit toolbar under the script box (v4.9.3). One row, the same idea as
+       TurboFlow's prompt footer: text tools and a chunk count on the left, the
+       queue and start actions on the right. */
+    /* The enforced-settings note. It is reference material, not a control: a
+       small caps label and the list, with the explanation kept in the tooltip. */
+    .enforced-card { padding: 9px 11px; }
+    .enforced-head {
+      margin-bottom: 5px;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .enforced-list { font-size: 11px; color: var(--text-secondary); line-height: 1.5; }
+
+    .script-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .script-card-label {
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    /* The counter belongs to the box, not the toolbar: it sits opposite the
+       label so the total is readable before anything is chunked. */
+    .script-char-count {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .script-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      row-gap: 6px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-color);
+    }
+    .script-toolbar-left,
+    .script-toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    /* On the File Upload tab the same bar appears under the file card, but the
+       clean/clear controls would have nothing to act on. Undo and redo stay:
+       they cover chunk deletions too. */
+    .script-text-tools { display: inline-flex; align-items: center; gap: 4px; }
+    .script-toolbar.file-mode .script-text-tools { display: none; }
+    .script-toolbar.file-mode .script-toolbar-right { margin-left: auto; }
+
+    .script-icon-btn {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background-color 0.18s, color 0.18s, opacity 0.18s;
+    }
+    .script-icon-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-main);
+    }
+    .script-icon-btn:disabled { opacity: 0.35; cursor: default; }
+    .script-icon-btn svg { width: 18px; height: 18px; }
+    .script-icon-danger:hover:not(:disabled) {
+      background: rgba(255, 69, 58, 0.15);
+      color: var(--color-danger);
+    }
+
+    /* The submit pair. Start is the one filled control in the panel, so it has
+       to say what it does: a bare arrow was a guess. Queue sits beside it as the
+       quieter secondary, and both carry a word instead of relying on a tooltip. */
+    .script-action-btn,
+    .script-start-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 13px;
+      border: 1px solid var(--border-color);
+      border-radius: 100px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.18s, color 0.18s, border-color 0.18s;
+    }
+    .script-action-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+    }
+    .script-action-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+
+    .script-start-btn {
+      padding: 0 15px;
+      border-color: transparent;
+      background: var(--color-primary);
+      color: #fff;
+      font-weight: 600;
+    }
+    .script-start-btn:hover:not(:disabled) { background: var(--color-primary-hover); }
+    .script-start-btn:active:not(:disabled) { transform: translateY(0); }
+    .script-start-btn:disabled {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-muted);
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+    .script-action-btn svg,
+    .script-start-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    .script-count {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+      margin-left: 4px;
+      white-space: nowrap;
+    }
+
+    /* Inline SVGs inherit currentColor, so hover and disabled feedback is pure
+       CSS. The broom dims when the text is already clean: it can still explain
+       itself on click, but it stops looking like the next step. */
+    .glyph-img {
+      display: block;
+      opacity: 0.85;
+      transition: opacity 0.18s, filter 0.18s;
+      -webkit-user-drag: none;
+      user-select: none;
+    }
+    .script-icon-btn:hover .glyph-img { opacity: 1; }
+    .script-icon-btn:disabled .glyph-img { opacity: 0.3; filter: grayscale(1); }
+    .script-icon-btn.nothing-to-clean { opacity: 0.45; }
+    .script-icon-btn.nothing-to-clean:hover:not(:disabled) { opacity: 0.7; }
+
+    /* Header icon buttons: the gear and the extensions puzzle. The gear opens and
+       closes Settings, so it lights up while it is open; it deliberately does not
+       borrow the trash's red breathing animation. */
+    .header-icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-size: 14px;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      transition: background-color 0.2s, color 0.2s;
+    }
+    .header-icon-btn:hover {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+    }
+    .header-icon-btn.active {
+      background-color: rgba(10, 132, 255, 0.18);
+      color: #64b5ff;
+    }
+
+    /* Accounts ledger (v4.10.3). The signed-in address is a quiet byline under
+       the wordmark, not a second row of pills on the right. It is plain text,
+       so it reads like the version line instead of looking like an unclickable
+       button competing with the Connected and Credits badges. */
+    .brand-block {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+    .account-email-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      max-width: 250px;
+      /* 28px mark + 10px gap: the byline lines up with the "FishFlow" title. */
+      padding-left: 38px;
+      font-size: 11px;
+      line-height: 1.3;
+      color: var(--text-muted);
+      cursor: default;
+    }
+    .account-email-label.is-current { color: var(--text-secondary); }
+    .account-email-dot {
+      flex: 0 0 auto;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+    .account-email-label.is-current .account-email-dot { background: var(--color-success); }
+    .account-email-text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Accounts modal (v4.10.1). A centred frosted sheet over a blurred panel,
+       instead of a popover tethered to the header icon. The old one had to fit
+       inside a 420px header, so every column was cramped and it covered the
+       wordmark. The sheet owns the viewport while open, so the rows get room. */
+    .ff-modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 4000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(8, 8, 11, 0.58);
+      -webkit-backdrop-filter: blur(14px) saturate(125%);
+      backdrop-filter: blur(14px) saturate(125%);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.24s var(--ease-out), visibility 0s linear 0.24s;
+    }
+    .ff-modal-overlay.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.24s var(--ease-out), visibility 0s;
+    }
+    .ff-modal {
+      width: min(460px, 100%);
+      max-height: min(760px, calc(100vh - 32px));
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      border-radius: 20px;
+      background: rgba(30, 30, 34, 0.86);
+      -webkit-backdrop-filter: blur(28px) saturate(150%);
+      backdrop-filter: blur(28px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      transform: translateY(12px) scale(0.97);
+      transition: opacity 0.22s var(--ease-out), transform 0.32s var(--ease-out);
+    }
+    .ff-modal-overlay.is-open .ff-modal { opacity: 1; transform: none; }
+
+    .accounts-modal-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding-bottom: 12px;
+    }
+    .accounts-modal-mark {
+      flex: 0 0 auto;
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #8ab4ff;
+      background: rgba(37, 99, 235, 0.16);
+      border: 1px solid rgba(37, 99, 235, 0.28);
+    }
+    .accounts-modal-heading { flex: 1 1 auto; min-width: 0; padding-top: 1px; }
+    .accounts-modal-heading h2 {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-main);
+      line-height: 1.3;
+    }
+    .accounts-modal-heading p {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+    /* Manual check (v4.10.10): opens the same hidden team dashboard tab the
+       automatic path uses, bypassing the 6h window and the session flag. */
+    .accounts-check-btn {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: background-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
+    }
+    .accounts-check-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-main);
+    }
+    .accounts-check-btn:disabled { opacity: 0.55; cursor: default; }
+    .accounts-check-btn.is-busy svg { animation: spin 0.9s linear infinite; }
+
+    .ff-modal-close {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
+    }
+    .ff-modal-close:hover { background: rgba(255, 255, 255, 0.1); color: var(--text-main); }
+    .ff-modal-close:active { transform: scale(0.94); }
+
+    .accounts-modal-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 2px 9px;
+      border-top: 1px solid var(--border-color);
+      border-bottom: 1px solid var(--border-color);
+      margin-bottom: 10px;
+    }
+    .accounts-modal-count {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .accounts-modal-hint { font-size: 11px; color: var(--text-muted); }
+    /* Sort control (v4.15.1). The list can hold dozens of logins, so the order
+       is chosen rather than only dragged. Custom order stays the default and is
+       the only mode where the row handles do anything. */
+    .accounts-sortbar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 2px 8px;
+    }
+    .accounts-sort-label {
+      margin-right: 3px;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .accounts-sort-btn {
+      height: 23px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background-color 0.15s var(--ease-out), color 0.15s var(--ease-out),
+        border-color 0.15s var(--ease-out);
+    }
+    .accounts-sort-btn:hover { background: rgba(255, 255, 255, 0.09); color: var(--text-main); }
+    .accounts-sort-btn.is-active {
+      background: rgba(37, 99, 235, 0.18);
+      border-color: rgba(37, 99, 235, 0.42);
+      color: var(--text-main);
+    }
+    .accounts-sort-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+    .accounts-sort-dir {
+      margin-left: auto;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 7px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .accounts-sort-dir:hover { background: rgba(255, 255, 255, 0.09); color: var(--text-main); }
+    .accounts-sort-dir:disabled { opacity: 0.4; cursor: default; }
+    /* A computed order cannot be dragged into a different one: hide the handles
+       instead of accepting a drag that the next refresh would undo. */
+    .accounts-modal-body.is-sorted .account-row-reorder { visibility: hidden; pointer-events: none; }
+
+    /* One account = one line (v4.10.2). The cards were ~135px tall, so only
+       three were visible. A 34px row puts ten accounts in view at once; the
+       full email, raw reset label and last-seen time live in title tooltips. */
+    .accounts-modal-body {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      /* Dozens of rows must stay reachable without stretching the sheet past the
+         viewport: the list takes the sheet's leftover height and scrolls. */
+      flex: 1 1 auto;
+      min-height: 40px;
+      padding-right: 2px;
+      scrollbar-width: thin;
+    }
+    .account-row {
+      display: grid;
+      grid-template-columns: 22px 7px minmax(0, 1fr) auto auto 14px;
+      align-items: center;
+      gap: 6px;
+      min-height: 34px;
+      padding: 5px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .account-row.is-current {
+      background: rgba(87, 184, 122, 0.055);
+      border-color: rgba(87, 184, 122, 0.3);
+    }
+    .account-row.is-drop-target {
+      border-color: var(--color-primary);
+      box-shadow: inset 0 2px 0 var(--color-primary);
+    }
+    .account-row.is-dragging { opacity: 0.45; }
+    .account-row-reorder {
+      width: 22px;
+      height: 24px;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: grab;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .account-row-reorder:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.08); }
+    .account-row-reorder:active { cursor: grabbing; }
+    .account-row-reorder:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 1px;
+    }
+    .account-row-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .account-row.is-current .account-row-dot { background: var(--color-success); }
+    .account-row-email {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+    .account-row.is-current .account-row-email { color: var(--text-main); }
+    .account-row-credit {
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      text-align: right;
+    }
+    .account-row.is-current .account-row-credit { color: var(--text-main); }
+    .account-row-total { color: var(--text-muted); }
+    .account-row-reset {
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      text-align: right;
+    }
+    .account-row-count {
+      margin-left: 5px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 10px;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .account-row-count.passed { color: var(--color-danger); }
+    /* The per-row cross (v4.10.5). Quiet at rest so ten rows still read as a
+       list, fully visible on the hovered row. The signed-in row has no cross:
+       the next account ping would recreate it, so removal would not stick. */
+    .account-row-remove {
+      width: 14px;
+      height: 14px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--text-muted);
+      opacity: 0.45;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.15s var(--ease-out), color 0.15s var(--ease-out),
+        background-color 0.15s var(--ease-out);
+    }
+    .account-row:hover .account-row-remove { opacity: 1; }
+    .account-row-remove:hover {
+      color: var(--color-danger);
+      background: rgba(217, 112, 104, 0.14);
+    }
+    .account-row-remove:active { transform: scale(0.9); }
+    .accounts-order-announcement {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .accounts-empty {
+      padding: 18px 10px;
+      text-align: center;
+      font-size: 12px;
+      line-height: 1.7;
+      color: var(--text-secondary);
+    }
+    .accounts-modal-foot {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-color);
+      font-size: 10px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+    .accounts-foot-dot {
+      flex: 0 0 auto;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--color-success);
+    }
+
+    /* Animations */
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(5px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .fade-in {
+      animation: fadeIn 0.3s ease forwards;
+    }
+
+    /* Add to Queue confirmation (v4.10.6, retimed and greened in v4.10.8). The
+       panel deliberately stays on Control so the next script can be dropped
+       straight in, so the Queue tab acknowledges the batch itself: the icon
+       slides in from the left while it fades up, and the tab gets one soft
+       green wash — green means accepted, the same meaning it carries elsewhere
+       in the panel. Both run once. */
+    @keyframes ffQueueIconIn {
+      from {
+        opacity: 0;
+        transform: translateX(-7px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    @keyframes ffQueueTabWash {
+      from {
+        background-color: rgba(87, 184, 122, 0.24);
+      }
+
+      to {
+        background-color: transparent;
+      }
+    }
+
+    #mainTabBatchesBtn.ff-queue-received svg {
+      animation: ffQueueIconIn 0.85s var(--ease-out) both;
+    }
+
+    #mainTabBatchesBtn.ff-queue-received {
+      animation: ffQueueTabWash 1.25s var(--ease-out) both;
+    }
+
+    .btn-success {
+      background: #30d158 !important;
+      color: black !important;
+      font-weight: 500;
+    }
+    .btn-success:hover {
+      background: #34c759 !important;
+      transform: translateY(-1px);
+    }
+    .btn-success:active {
+      transform: translateY(0);
+    }
+
+    .credits-badge.alert-active {
+      background: rgba(255, 69, 58, 0.15) !important;
+      border-color: rgba(255, 69, 58, 0.6) !important;
+      color: #ff453a !important;
+    }
+
+    /* Low (but not exceeded) balance: the Credits pill turns amber. */
+    .credits-badge.low-credits {
+      background: rgba(255, 214, 10, 0.15) !important;
+      border-color: rgba(255, 214, 10, 0.45) !important;
+      color: var(--color-warning) !important;
+    }
+
+    /* Floating confirmation pill, in the TurboFlow idiom: a check plus a short
+       sentence, centred near the top of the panel, gone on its own. */
+    #toastWrap {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: rgba(28, 32, 40, 0.97);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateY(-8px) scale(0.97);
+      animation: toastIn 0.18s ease-out forwards;
+    }
+    .toast.leaving { animation: toastOut 0.22s ease-in forwards; }
+    .toast svg { flex-shrink: 0; }
+    .toast-ok svg { color: #30d158; }
+    .toast-err svg { color: #ff6961; }
+    @keyframes toastIn {
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes toastOut {
+      to { opacity: 0; transform: translateY(-8px) scale(0.97); }
+    }
+
+    /* The prefix inside a batch heading is the double-click-to-copy target. It
+       is drawn as a chip with a real border, the way TurboFlow boxes a batch
+       title: the box is what makes a short prefix read as a label instead of
+       as the start of a sentence. */
+    .batch-prefix {
+      /* pointer, NOT copy. The CSS `copy` cursor is an arrow carrying a small
+         plus sign, which on Windows 11 reads as a broken cursor rather than as
+         "you can copy this" -- and it sits directly beside the blue copy tooltip,
+         so the two together looked like a glitch. A plain hand matches what the
+         same affordance does in TurboFlow. */
+      cursor: pointer;
+      /* It shrinks before the state word does, and ellipsizes rather than
+         pushing the badge and the tag onto a second line in a narrow panel. */
+      flex: 0 1 auto;
+      min-width: 40px;
+      max-width: 168px;
+      padding: 1px 7px;
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.03);
+      color: #e8e8ea;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.5;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+      /* The blue Windows selection highlight must never appear here.
+         preventDefault() on dblclick is too late -- the browser has already
+         painted the selection by the time that event fires. user-select:none
+         stops the selection from ever starting, which is the only thing that
+         actually removes the highlight. Scoped to the prefix on purpose: the
+         batch number beside it stays selectable. */
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .batch-prefix:hover {
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.32);
+      background: rgba(255, 255, 255, 0.07);
+    }
+    .batch-prefix.copied {
+      color: #30d158;
+      border-color: rgba(48, 209, 88, 0.55);
+      background: rgba(48, 209, 88, 0.08);
+    }
+
+    /* The batch number. It replaces the words "Batch 1 —" that used to sit in
+       front of every prefix: one small square, the same width for 1 and for 12,
+       so a column of cards lines up. */
+    .batch-num {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 19px;
+      height: 19px;
+      padding: 0 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-secondary);
+      font-size: 10.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .batch-card.st-running .batch-num { background: rgba(255, 214, 10, 0.16); color: var(--color-warning); }
+    .batch-card.st-done .batch-num { background: rgba(48, 209, 88, 0.14); color: var(--color-success); }
+
+    /* ==========================================================================
+       MOTION (v4.9.13)
+       --------------------------------------------------------------------------
+       The panel used to change state instantly everywhere: a dropdown was an
+       OS-drawn box with no animation at all, a tab switch was a display flip,
+       a switch knob teleported. Everything below is additive — no existing
+       layout rule changes — and every piece of it is switched off under
+       prefers-reduced-motion at the bottom of this block.
+       ========================================================================== */
+
+    /* Panel entrance: one short fade on open. Opacity only, on purpose. A
+       transform on <body> would make it the containing block for #toastWrap
+       (position: fixed), and the toast would start positioning itself against
+       the document instead of the viewport. */
+    @keyframes ff-panel-in {
+      from { opacity: 0; }
+    }
+
+    body {
+      animation: ff-panel-in 0.16s var(--ease-out);
+    }
+
+    /* Main tab switch: the container that arrives rises 5px into place. The
+       class is added by switchMainTab() and never carries a fill mode, so no
+       transform survives the animation to become a containing block. */
+    @keyframes ff-tab-in {
+      from { opacity: 0; transform: translateY(5px); }
+    }
+
+    .ff-tab-enter {
+      animation: ff-tab-in 0.26s var(--ease-out);
+    }
+
+    /* ---------------------------------------------------------------- dropdown
+       Chrome draws <select> option popups outside the page, so they cannot be
+       styled or animated at all. That OS box is the reason every settings row
+       felt dead. This replaces the POPUP only: the native <select> stays
+       mounted and visible and is still the single source of truth, which is
+       why popup.js keeps reading .value and listening for 'change' unchanged.
+       The select loses its arrow (appearance: none) and gets a transparent
+       trigger over it that draws a chevron and opens this fixed listbox. */
+    .ff-dd {
+      position: relative;
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    .ff-dd>select {
+      pointer-events: none;
+      -webkit-appearance: none;
+      appearance: none;
+      background-image: none !important;
+      /* Chrome's own arrow already consumed roughly this much room, so the
+         visible text width is unchanged; it is padding now instead of an arrow. */
+      padding-right: 22px !important;
+    }
+
+    .ff-dd-trigger {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-muted);
+      font: inherit;
+      line-height: 1;
+      cursor: pointer;
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .ff-dd-pill>.ff-dd-trigger {
+      border-radius: 100px;
+    }
+
+    .ff-dd-trigger:focus {
+      outline: none;
+    }
+
+    .ff-dd-trigger:focus-visible {
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.55);
+    }
+
+    .ff-dd>select:disabled~.ff-dd-trigger {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .ff-dd-chevron {
+      position: absolute;
+      top: 50%;
+      right: 6px;
+      width: 14px;
+      height: 14px;
+      margin-top: -7px;
+      display: block;
+      pointer-events: none;
+      transition: transform 0.32s var(--ease-out), color 0.18s var(--ease-out);
+    }
+
+    .ff-dd-compact .ff-dd-chevron {
+      right: 4px;
+      width: 12px;
+      height: 12px;
+      margin-top: -6px;
+    }
+
+    .ff-dd.is-open .ff-dd-chevron {
+      transform: rotate(180deg);
+      color: var(--text-secondary);
+    }
+
+    /* ------------------------------------------------------------- listbox ---- */
+    .ff-dd-panel {
+      position: fixed;
+      z-index: 3000;
+      display: none;
+      flex-direction: column;
+      gap: 1px;
+      padding: 5px;
+      background: #1e1e22;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.4);
+      max-height: min(320px, calc(100vh - 20px));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      transform-origin: top right;
+      opacity: 0;
+      transform: scale(0.96) translateY(-6px);
+      pointer-events: none;
+      transition: opacity 0.16s var(--ease-out), transform 0.3s var(--ease-out);
+      will-change: transform, opacity;
+    }
+
+    /* No room below: the panel mirrors its origin and drops upward instead. */
+    .ff-dd-panel.ff-dd-up {
+      transform-origin: bottom right;
+      transform: scale(0.96) translateY(6px);
+    }
+
+    .ff-dd-panel.is-open {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+      pointer-events: auto;
+    }
+
+    /* Each row lands on its own, 22ms behind the one before it, so the list
+       unfolds rather than appearing as one slab. Capped at 8 steps by the JS:
+       a 20-item list must not take half a second to finish. */
+    .ff-dd-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      margin: 0;
+      padding: 7px 9px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      /* The panel takes the size of the select it replaces (see ffDdOpen), so
+         the 11px log filter and the 12px settings rows each match themselves. */
+      font-size: inherit;
+      font-weight: 500;
+      line-height: 1.35;
+      text-align: left;
+      white-space: normal;
+      word-break: break-word;
+      cursor: pointer;
+      opacity: 0;
+      transform: translateY(-5px);
+      transition: opacity 0.18s var(--ease-out),
+        transform 0.3s var(--ease-out),
+        background-color 0.12s linear;
+      transition-delay: calc(var(--ff-i, 0) * 22ms);
+    }
+
+    .ff-dd-panel.is-open .ff-dd-option {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Closing is immediate and staggered by nothing: the list has to be gone
+       before the eye follows it back up. */
+    .ff-dd-panel:not(.is-open) .ff-dd-option {
+      transition-delay: 0s;
+      transition-duration: 0.1s;
+    }
+
+    .ff-dd-option:hover,
+    .ff-dd-option:focus-visible {
+      background: rgba(255, 255, 255, 0.08);
+      outline: none;
+    }
+
+    .ff-dd-option[aria-selected="true"] {
+      color: #64b5ff;
+    }
+
+    .ff-dd-option:disabled {
+      cursor: not-allowed;
+    }
+
+    .ff-dd-panel.is-open .ff-dd-option:disabled {
+      opacity: 0.35;
+    }
+
+    .ff-dd-option-label {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* The tick pops in behind its row's arrival. */
+    .ff-dd-check {
+      flex: 0 0 auto;
+      color: #64b5ff;
+      opacity: 0;
+      transform: scale(0.5);
+      transition: opacity 0.16s var(--ease-out), transform 0.28s var(--ease-out);
+    }
+
+    .ff-dd-panel.is-open .ff-dd-check {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* ------------------------------------------------------ press feedback ----
+       A press now compresses, the same way on every button in the panel. */
+    .btn:active:not(:disabled),
+    .script-icon-btn:active:not(:disabled),
+    .version-badge:active,
+    .header-icon-btn:active,
+    .narrator-select:active,
+    .segment-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* A running bar is a solid fill; the fill itself is the status. */
+
+    /* Reduced motion is a setting, not a preference to second-guess: the
+       dropdowns and the narrator list still work, they just snap. */
+    @media (prefers-reduced-motion: reduce) {
+
+      body,
+      .ff-tab-enter {
+        animation: none !important;
+      }
+
+      .ff-dd-panel,
+      .ff-dd-option,
+      .ff-dd-chevron,
+      .ff-dd-check,
+      .slider,
+      .slider:before,
+      .segment-btn,
+      .btn,
+      .script-icon-btn,
+      .narrator-chevron,
+      .batch-caret {
+        transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
+      }
+
+      .ff-dd-option,
+      .ff-dd-panel,
+      .ff-dd-panel.ff-dd-up {
+        transform: none !important;
+      }
+
+      .ff-dd-option {
+        opacity: 1;
+      }
+
+      /* The accounts sheet snaps open instead of fading. */
+      .ff-modal-overlay,
+      .ff-modal,
+      .ff-modal-close {
+        transition-duration: 0.01ms !important;
+      }
+
+      .ff-modal {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+
+      /* The Queue tab still acknowledges a queued batch, it just does not move. */
+      #mainTabBatchesBtn.ff-queue-received,
+      #mainTabBatchesBtn.ff-queue-received svg {
+        animation: none !important;
+      }
+    }
+
+  </style>
+</head>
+
+<!-- data-tab is the active tab id. It is set here as well as in switchMainTab so
+     the body-level Control controls are scoped correctly on first paint, before
+     any script runs. "queue" is the id of the Control tab. -->
+<body data-tab="queue">
+  <!-- Header -->
+  <div class="header">
+    <div class="brand-block">
+      <div class="logo-container">
+        <img class="brand-mark" src="icons/fishaudio-dark.svg" alt="" width="28" height="28">
+        <h1>FishFlow</h1>
+        <button type="button" id="appVersion" class="version-badge" title="FishFlow version — click to copy">v&mdash;</button>
+      </div>
+      <div id="accountEmailBadge" class="account-email-label" title="Signed-in fish.audio account">
+        <span class="account-email-dot" aria-hidden="true"></span>
+        <span id="accountEmailText" class="account-email-text">Account unknown</span>
+      </div>
+    </div>
+    <div class="header-controls">
+        <button id="accountsBtn" class="header-icon-btn" title="Accounts — credits and reset dates for every fish.audio login" aria-haspopup="dialog" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+        </button>
+        <button id="settingsBtn" class="header-icon-btn" title="Settings — click again to go back">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 .33 1.82A1.65 1.65 0 0 0 9 4.6h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09A1.65 1.65 0 0 0 15 4.6h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+        <!-- Puzzle from icons/puzzle-svgrepo-com.svg. Its own fill is #434343, which
+             disappears on the dark header, so it is inlined and inherits currentColor
+             like the gear beside it. -->
+        <button id="extensionsBtn" class="header-icon-btn" title="Open this extension's page in chrome://extensions">
+          <svg viewBox="0 -0.5 17 17" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M14.9918227,6.56699962 L14.9828227,3.74999962 C14.9828227,2.83899962 14.1830002,2.02587886 13.2730002,2.02587886 L10.0880002,2.02587886 C10.0920002,0.697878859 9.006,0.075 7.668,0.075 C6.331,0.075 5.24900018,0.697878859 5.24900018,1.99187886 C5.24900018,2.00387886 2.71300018,2.02587886 2.71300018,2.02587886 C1.80500018,2.02587886 1.032,2.839 1.032,3.75 L1.067,6.461 C2.389,6.477 3.457,7.517 3.457,8.802 C3.457,10.086 2.39,11.125 1.067,11.142 L1.067,14.35 C1.067,15.261 1.803,16 2.712,16 L13.273,16 C14.182,16 15.0178227,15.2609996 15.0178227,14.3499996 L15.0068227,11.2339996 C16.1688227,11.0949996 16.976,10.109 16.976,8.901 C16.976,7.686 16.1628227,6.69899962 14.9918227,6.56699962 Z"></path>
+          </svg>
+        </button>
+        <button id="purgeAllBtn" class="clear-text-trash" title="Purge Everything — blobs, library, queue, inputs (Accounts ledger is kept)" style="margin-right: 2px;">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            <line x1="10" y1="11" x2="10" y2="17"></line>
+            <line x1="14" y1="11" x2="14" y2="17"></line>
+          </svg>
+        </button>
+        <div id="creditsStatus" class="app-status-badge credits-badge" style="color: var(--text-secondary); cursor: default;">Credits: ----</div>
+        <div id="connectionStatus" class="app-status-badge" title="Connection to the fish.audio text-to-speech tab">Checking</div>
+    </div>
+  </div>
+
+  <!-- Already-on-disk review (v4.12.4). A chunk whose file is already in the
+       fishflow folder parks the run until this is answered — the alternative is
+       paying twice for the same line. -->
+  <div id="reviewBanner" class="review-banner" style="display: none;" role="alert">
+    <div class="review-head">
+      <span class="review-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3 2 20h20L12 3z"></path><path d="M12 9v5M12 17.5v.01"></path>
+        </svg>
+      </span>
+      <div class="review-copy">
+        <div class="review-title" id="reviewTitle">Already on disk</div>
+        <div class="review-sub" id="reviewSub"></div>
+      </div>
+    </div>
+    <div class="review-text" id="reviewText"></div>
+    <div class="review-actions">
+      <button type="button" id="reviewKeepBtn" class="review-btn review-keep">Keep it — skip</button>
+      <button type="button" id="reviewRedoBtn" class="review-btn review-redo">Generate again</button>
+    </div>
+  </div>
+
+  <!-- Accounts ledger modal (v4.10.1). The blurred overlay dims the whole panel
+       behind a centred frosted sheet. Filled from the worker on every open. -->
+  <div id="accountsOverlay" class="ff-modal-overlay" aria-hidden="true">
+    <div class="ff-modal accounts-modal" role="dialog" aria-modal="true" aria-labelledby="accountsModalTitle">
+      <div class="accounts-modal-head">
+        <span class="accounts-modal-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+        </span>
+        <div class="accounts-modal-heading">
+          <h2 id="accountsModalTitle">Accounts</h2>
+          <p>Credits and reset dates for every fish.audio login</p>
+        </div>
+        <button id="accountsCheckBtn" class="accounts-check-btn" type="button" title="Read the signed-in account now — opens a hidden team dashboard tab">
+          <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span class="accounts-check-label">Check</span>
+        </button>
+        <button id="accountsCloseBtn" class="ff-modal-close" type="button" title="Close" aria-label="Close accounts">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="accounts-modal-summary">
+        <span id="accountsCount" class="accounts-modal-count">0 recorded</span>
+        <span class="accounts-modal-hint">Green is the current account</span>
+      </div>
+
+      <!-- Sort bar (v4.15.2). Plain buttons, not a <select>: the native select
+           popup does not open inside this blurred, transformed dialog, so the
+           picker rendered but clicking it did nothing. -->
+      <div class="accounts-sortbar" role="group" aria-label="Sort accounts">
+        <span class="accounts-sort-label">Sort</span>
+        <button type="button" class="accounts-sort-btn is-active" data-sort="manual" aria-pressed="true"
+          title="Keep the order you dragged the rows into">Custom</button>
+        <button type="button" class="accounts-sort-btn" data-sort="reset" aria-pressed="false"
+          title="Recovery date — soonest credit reset first">Recovery</button>
+        <button type="button" class="accounts-sort-btn" data-sort="credits" aria-pressed="false"
+          title="Most credits first">Credits</button>
+        <button type="button" class="accounts-sort-btn" data-sort="name" aria-pressed="false"
+          title="Email address A to Z">Name</button>
+        <button id="accountsSortDirBtn" class="accounts-sort-dir" type="button" disabled
+          title="Reverse the sort direction" aria-label="Reverse the sort direction" data-dir="asc">&#8593;</button>
+      </div>
+
+      <div id="accountsBody" class="accounts-modal-body" role="list" aria-label="Saved fish.audio accounts"></div>
+      <div id="accountsOrderAnnouncement" class="accounts-order-announcement" aria-live="polite" aria-atomic="true"></div>
+
+      <div class="accounts-modal-foot">
+        <span class="accounts-foot-dot" aria-hidden="true"></span>
+        Green is the current account &middot; Logged automatically when you switch fish.audio accounts
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Top Navigation Tabs -->
+  <div class="segmented-control main-tabs" id="mainTabsBar" style="margin-bottom: 12px;">
+    <button class="segment-btn active" id="mainTabQueueBtn" title="Control — write and submit batches" style="font-size: 12px; padding: 6px 4px;">
+      <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 3px;"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg> Control
+    </button>
+    <button class="segment-btn" id="mainTabBatchesBtn" title="Queue — submitted batches and progress" style="font-size: 12px; padding: 6px 4px;">
+      <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 3px;"><rect x="3" y="4" width="18" height="4" rx="1"></rect><rect x="3" y="10" width="18" height="4" rx="1"></rect><rect x="3" y="16" width="18" height="4" rx="1"></rect></svg> Queue
+    </button>
+    <button class="segment-btn" id="mainTabLibraryBtn" title="Audio Library" style="font-size: 12px; padding: 6px 4px;">
+      <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 3px;"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg> Library
+    </button>
+    <button class="segment-btn" id="mainTabAudioMgmtBtn" title="Audio Management" style="font-size: 12px; padding: 6px 4px;">
+      <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 3px;"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg> Manage
+    </button>
+    <button class="segment-btn" id="mainTabLogsBtn" title="Activity Logs" style="font-size: 12px; padding: 6px 4px;">
+      <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 3px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="14" y2="17"></line></svg> Logs
+    </button>
+  </div>
+
+  <!-- MAIN TAB 1: AUTOMATION QUEUE & INPUT -->
+  <div id="mainQueueContainer">
+
+  <!-- Sub Segmented Control for Text vs File -->
+  <div class="segmented-control">
+    <button class="segment-btn active" id="tabTextBtn">
+      <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px; margin-right: 4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg> Text Input
+    </button>
+    <button class="segment-btn" id="tabFileBtn">
+      <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px; margin-right: 4px;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><polyline points="12 11 12 17"></polyline><polyline points="9 14 12 11 15 14"></polyline></svg> File Upload
+    </button>
+  </div>
+
+  <!-- Tab 1: Direct Text Area -->
+  <div id="textTabContent" class="tab-content">
+    <div class="card">
+      <div class="script-card-head">
+        <span class="script-card-label">Enter Script Content</span>
+        <span id="scriptCharCount" class="script-char-count">0 Chars</span>
+      </div>
+      <div class="drop-wrap" id="textDropWrap">
+        <textarea id="directTextArea" class="input-field drop-target"
+          style="height: 250px; resize: vertical; min-height: 120px; line-height: 1.5; background: rgba(0, 0, 0, 0.4);"
+          placeholder="Paste or type your script here, or drop a .md / .txt file on this box."></textarea>
+        <div class="drop-overlay" id="textDropOverlay" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span id="textDropOverlayLabel">Drop to load script</span>
+          <small id="textDropOverlayHint">2+ files become separate batches · Shift merges</small>
+        </div>
+      </div>
+      <div class="drop-status" id="textDropStatus"></div>
+      <div id="textTabFooter" class="script-toolbar-host">
+        <div id="scriptToolbar" class="script-toolbar">
+          <div class="script-toolbar-left">
+            <!-- Undo and redo are text actions, so they live on the text bar
+                 instead of owning a full-width row of their own below it. -->
+            <button id="undoBtn" class="script-icon-btn" type="button" aria-label="Undo" disabled title="Undo last text edit or deletion">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>
+            </button>
+            <button id="redoBtn" class="script-icon-btn" type="button" aria-label="Redo" disabled title="Redo last undone action">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 7v6h-6"></path><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path></svg>
+            </button>
+            <span class="script-text-tools">
+              <button id="cleanTextBtn" class="script-icon-btn" type="button" aria-label="Clean script text"
+                title="Clean text in place — strip markdown, Cut N: labels and wrapping quotes">
+                <svg class="glyph-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 3 9.5 11.5"></path>
+                  <path d="M9.5 11.5 4 17l3 3 5.5-5.5z"></path>
+                  <path d="M6 16.5 8.5 19"></path>
+                  <path d="M8.5 14 11 16.5"></path>
+                </svg>
+              </button>
+              <button id="clearTextBtn" class="script-icon-btn script-icon-danger" type="button" aria-label="Clear script text" title="Clear text and chunks">
+                <svg class="glyph-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                  <line x1="10" y1="11" x2="10" y2="17"></line>
+                  <line x1="14" y1="11" x2="14" y2="17"></line>
+                </svg>
+              </button>
+            </span>
+            <span id="draftChunkCount" class="script-count">0 chunks</span>
+          </div>
+          <div class="script-toolbar-right">
+            <button id="addQueueBtn" class="script-action-btn" type="button" title="Add this batch to the queue without starting it" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 6h11"></path>
+                <path d="M4 12h11"></path>
+                <path d="M4 18h7"></path>
+                <path d="M18 13v8"></path>
+                <path d="M14 17h8"></path>
+              </svg>
+              Queue
+            </button>
+            <button id="startBtn" class="script-start-btn" type="button" title="Start batch now" disabled>
+              <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+                <polygon points="7 4.5 19 12 7 19.5"></polygon>
+              </svg>
+              Start
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: File Upload -->
+  <div id="fileTabContent" class="tab-content" style="display: none;">
+    <div class="card upload-section">
+      <div class="file-input-wrapper">
+        <input type="file" id="scriptFile" accept=".txt,.md,.docx">
+        <div class="file-input-label">
+          <div class="file-input-title">
+            <span class="upload-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><polyline points="12 11 12 17"></polyline><polyline points="9 14 12 11 15 14"></polyline></svg>
+            </span>
+            <span>Choose script file</span>
+          </div>
+          <small>Chunking follows Batch Settings (.txt, .md, .docx)</small>
+        </div>
+      </div>
+      <div id="fileInfoBar" class="file-info-bar" style="display: none;">
+        <div id="fileName" class="file-name"></div>
+        <button id="clearFile" class="clear-btn">Remove</button>
+      </div>
+      <div id="fileTabFooter" class="script-toolbar-host"></div>
+    </div>
+  </div>
+
+  <!-- Configuration Drawer (Apple Accordion style) -->
+  <div class="card">
+    <div class="config-header" id="configHeader"
+      title="Saved with this batch. Global defaults live in the Settings page.">
+      <div class="config-title">
+        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        Batch Settings
+      </div>
+      <span id="configArrow" class="config-toggle-arrow">
+        <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </span>
+    </div>
+    <div class="config-content" id="configContent">
+      <div class="toggle-row">
+        <span class="toggle-label"
+          title="The voice this batch renders in. Checked against the voice selected on fish.audio when you start a batch.">Narrator</span>
+        <button type="button" id="narratorBtn" class="narrator-select"
+          aria-haspopup="listbox" aria-expanded="false"
+          title="The voice this batch renders in. Checked against the voice selected on fish.audio when you start a batch.">
+          <img id="narratorAvatar" class="narrator-avatar" alt="">
+          <span id="narratorName" class="narrator-name"></span>
+          <svg class="narrator-chevron" viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+      </div>
+      <!-- The voice list is a floating panel like every other dropdown in the
+           panel (see #narratorMenu at the end of <body>), so it is not drawn
+           here. This row only holds the trigger button. -->
+
+      <div class="toggle-row">
+        <span class="toggle-label">Text Splitting Mode</span>
+        <select id="splitMode" class="input-field"
+          style="width: 170px; padding: 4px 8px; font-size: 12px; height: auto; background: rgba(0,0,0,0.4);">
+          <option value="triple">3 Blank Lines</option>
+          <option value="smart">Smart Chapter Split</option>
+          <option value="cutlist" selected>Cut List Lines</option>
+        </select>
+      </div>
+      <div class="toggle-row">
+        <span class="toggle-label">File Naming</span>
+
+        <select id="fileNamingMode" class="input-field"
+          style="width: 170px; padding: 4px 8px; font-size: 12px; height: auto; background: rgba(0,0,0,0.4);">
+          <option value="numbering">001, 002, 003</option>
+          <option value="prompt">prompt-001</option>
+          <option value="custom" selected>custom prefix</option>
+        </select>
+      </div>
+
+      <div id="prefixInputRow" class="toggle-row">
+        <span class="toggle-label">Prefix</span>
+        <input type="text" id="renamePrefix" class="input-field"
+          style="width: 170px; padding: 4px 8px; font-size: 12px; height: auto; background: rgba(0,0,0,0.4);"
+          placeholder="e.g. Hook">
+      </input>
+      </div>
+
+      <div class="toggle-row">
+        <span class="toggle-label"
+          title="When a script file is dropped, keep only its chapter name and number (Chapter 1, Ch 2) as the prefix — &quot;0. Veo Prompts - Chapter 1 - 70 cuts&quot; becomes &quot;Chapter 1&quot;. Turn off to keep the whole filename.">Strip Prefix name</span>
+        <label class="switch">
+          <input type="checkbox" id="stripPrefixToggle" checked
+            title="When a script file is dropped, keep only its chapter name and number (Chapter 1, Ch 2) as the prefix — &quot;0. Veo Prompts - Chapter 1 - 70 cuts&quot; becomes &quot;Chapter 1&quot;. Turn off to keep the whole filename.">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="toggle-row">
+        <span class="toggle-label"
+          title="Saving starts at this number (e.g. 13 &rarr; 013, 014, 015).">Start Number</span>
+        <input type="number" id="startNumberInput" class="input-field" min="1" max="100000" step="1" value="1"
+          style="width: 170px; padding: 4px 8px; font-size: 12px; height: auto; background: rgba(0,0,0,0.4);"
+          title="Saving starts at this number (e.g. 13 &rarr; 013, 014, 015).">
+      </div>
+
+      <div class="toggle-row">
+        <span class="toggle-label"
+          title="Tags each chunk before it generates. Off sends the text exactly as written.">Auto Tag All</span>
+        <label class="switch">
+          <input type="checkbox" id="autoTagAllToggle" checked
+            title="Tags each chunk before it generates. Off sends the text exactly as written.">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    </div>
+  </div>
+
+  <!-- Interactive Chunk List -->
+  <div id="chunkList" class="chunk-list-container">
+    <!-- Chunk items injected dynamically -->
+  </div>
+
+  <!-- Undo / Redo live on the script toolbar now (see #scriptToolbar). -->
+
+  <!-- Low Credits Warning Alert (Scoped to Automation Queue tab) -->
+  <div id="creditWarningCard" class="error-card" style="background: rgba(255, 214, 10, 0.15); border: 1px solid rgba(255, 214, 10, 0.3); color: var(--color-warning); display: none; margin-top: 10px;">
+    <span id="creditWarningMessage">Low credits remaining</span>
+  </div>
+
+  <!-- MAIN TAB 2: QUEUE (submitted batches) -->
+  <div id="mainBatchesContainer" style="display: none;">
+    <!-- One line of counts, plus the pause control. The old pair of boxed bars
+         (six stats, then a two-line "Batch 4 is running / Next up: ..." panel)
+         repeated what the cards below already said, and pushed the first card
+         off the screen. -->
+    <div class="queue-topline">
+      <div id="batchStatsBar" class="queue-stats" style="display: none;">
+        <span class="qstat" id="qsTotalWrap"><b id="batchCount">0</b> <span id="batchCountLabel">batches</span></span>
+        <span class="qstat run" id="qsRunningWrap" hidden><b id="qsRunningBatches">0</b> running</span>
+        <span class="qstat" id="qsQueuedWrap" hidden><b id="qsQueuedBatches">0</b> queued</span>
+        <span class="qstat ok" id="qsDoneWrap" hidden><b id="qsDoneBatches">0</b> done</span>
+        <span class="qstat bad" id="qsFailedWrap" hidden><b id="qsFailedBatches">0</b> failed</span>
+        <span class="qstat" id="qsStoppedWrap" hidden><b id="qsStoppedBatches">0</b> stopped</span>
+      </div>
+      <button id="queuePauseToggle" class="queue-pause-btn" type="button" aria-pressed="false"
+        title="Pause automatic progression; the current batch will continue">
+        <svg class="qp-pause" viewBox="0 0 24 24" width="11" height="11" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.2"></rect><rect x="14" y="4.5" width="4" height="15" rx="1.2"></rect></svg>
+        <svg class="qp-play" viewBox="0 0 24 24" width="11" height="11" fill="currentColor" stroke="none" aria-hidden="true"><polygon points="6.5 4 20 12 6.5 20"></polygon></svg>
+        <span id="queuePauseLabel">Pause</span>
+      </button>
+    </div>
+
+    <!-- Only drawn when the queue is paused or waiting for something: those are
+         the cases where "nothing is happening" needs an explanation. -->
+    <div id="queueStateBar" class="queue-state-line" aria-live="polite" hidden>
+      <span id="queueStateTitle" class="queue-state-title"></span>
+      <span id="queueStateDetail" class="queue-state-detail"></span>
+    </div>
+
+    <div class="batch-search-row">
+      <div class="batch-search-box">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted); flex-shrink: 0;" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        <input type="text" id="batchSearch" class="batch-search-input" placeholder="Search batches..." autocomplete="off" aria-label="Search batches">
+      </div>
+      <button id="queueSortBtn" class="queue-sort-btn" type="button" title="Sort the queue by time or name">Newest</button>
+    </div>
+
+    <div id="batchList"></div>
+
+    <div id="trashPanel" hidden>
+      <div class="trash-panel">
+        <div class="trash-head">
+          <span class="trash-title">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            Trash <span id="trashCount">0</span>
+          </span>
+          <span class="trash-note">Recoverable for 48 hours</span>
+          <button id="emptyTrashBtn" class="btn btn-outline btn-compact" style="padding: 4px 9px; font-size: 11px; height: auto;">Empty trash</button>
+        </div>
+        <div id="trashList"></div>
+      </div>
+    </div>
+
+    <div id="batchEmptyState" class="queue-empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"></path><rect x="2" y="3" width="20" height="5" rx="1"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>
+      <div id="batchEmptyTitle" class="queue-empty-title">No batches yet</div>
+      <div id="batchEmptyHint" class="queue-empty-hint">Add prompts on the Control tab and queue or start them.</div>
+    </div>
+
+    <div class="batch-global-actions">
+      <div class="batch-global-left">
+        <button id="globalRetryFailedBtn" class="queue-btn primary" type="button" title="Nothing to retry yet" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v6h6"></path><path d="M3.51 15a9 9 0 1 0 2.13-9.36L3 8"></path></svg>
+          Retry Failed
+        </button>
+        <button id="globalStopBtn" class="queue-btn danger" type="button" title="No batch is running" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"></rect></svg>
+          Stop
+        </button>
+        <button id="globalSweepStuckBtn" class="queue-btn" type="button" title="Nothing is running, so nothing can be stuck" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 3-7.5 7.5"></path><path d="M11.5 10.5 7 15l2 2 4.5-4.5"></path><path d="M7 15c-2 0-4 1.5-4 6 4.5 0 6-2 6-4"></path></svg>
+          Sweep Stuck
+        </button>
+      </div>
+      <div class="batch-global-right">
+        <button id="trashFinishedBatchesBtn" class="queue-btn" type="button" title="Move every finished batch to the trash">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"></rect><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"></path><line x1="10" y1="12" x2="14" y2="12"></line></svg>
+          Clear finished
+        </button>
+        <button id="trashToggleBtn" class="queue-btn trash-bin" type="button" title="Trash — removed batches, kept for 48 hours" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+          Trash
+          <span id="trashBadge" class="trash-badge" hidden>0</span>
+        </button>
+        <span class="queue-more-wrap">
+          <button id="queueMoreBtn" class="queue-btn" type="button" title="More: export, import, copy all prompts" aria-haspopup="true">
+            <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><circle cx="5" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle></svg>
+          </button>
+          <div id="queueMoreMenu" class="queue-more-menu" hidden>
+            <button id="queueCopyAllBtn" type="button">Copy all prompts (whole queue)</button>
+            <button id="queueExportBtn" type="button">Export queue (.json)</button>
+            <button id="queueImportBtn" type="button">Import queue (.json)</button>
+          </div>
+          <input id="queueImportInput" type="file" accept=".json,application/json" hidden>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN TAB 3: AUDIO LIBRARY & PREVIEW DASHBOARD -->
+  <div id="mainLibraryContainer" style="display: none;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+      <span style="font-size: 13px; font-weight: 500; color: var(--text-main); display: inline-flex; align-items: center; gap: 6px;">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg> Generated Audio Library
+        <span id="libraryCountBadge" style="font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; margin-left: 4px;">(0)</span>
+      </span>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <button id="clearLibraryBtn" class="btn btn-danger" style="flex: 0 0 auto; width: auto; padding: 2px 10px; font-size: 11px; height: 24px; border-radius: 12px; background: rgba(255, 69, 58, 0.15); color: #ff453a; border: 1px solid rgba(255, 69, 58, 0.3); font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
+          <svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Clear
+        </button>
+        <button id="librarySortBtn" class="btn btn-outline" style="flex: 0 0 auto; width: auto; min-width: 60px; padding: 2px 10px; font-size: 11px; height: 24px; border-radius: 12px; background: rgba(0,0,0,0.4); color: var(--text-primary); border-color: rgba(255,255,255,0.15);">Newest</button>
+      </div>
+    </div>
+
+    <div id="audioLibraryList" style="display: flex; flex-direction: column; gap: 12px;">
+      <div style="text-align: center; color: var(--text-secondary); padding: 30px 10px; font-size: 12px;">
+        No audio in the library yet.<br>Generate a batch to collect the first take and its re-takes.
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN TAB 3: AUDIO MANAGEMENT -->
+  <div id="mainAudioMgmtContainer" style="display: none;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+      <span style="font-size: 13px; font-weight: 500; color: var(--text-main); display: inline-flex; align-items: center; gap: 6px;">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg> Audio Management
+      </span>
+    </div>
+
+    <!-- Merged Track Card -->
+    <div class="card" style="margin-bottom: 12px;">
+      <div style="font-size: 12px; font-weight: 500; color: var(--text-main); margin-bottom: 12px; display: flex; align-items: center; gap: 6px;">
+        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg> Merged Track Settings
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 14px;">
+        <span class="toggle-label" style="font-size: 12px; color: var(--text-main); font-weight: 500;">Auto-Download Merged Track</span>
+        <label class="switch">
+          <input type="checkbox" id="autoMergeToggle">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <button id="mergeMasterBtn" class="btn btn-primary" style="width: 100%; padding: 9px 14px; font-size: 12px; font-weight: 500; border-radius: 8px; background: #2563eb; color: #ffffff; border: none; display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+        <span>Download Merged Track</span>
+        <span style="font-size: 11px; font-weight: 400; opacity: 0.7;">Trimmed WAV</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN TAB 4: ACTIVITY LOGS -->
+  <div id="mainLogsContainer" style="display: none;">
+    <div class="log-panel">
+      <div class="log-toolbar">
+        <div class="log-filters">
+          <button class="log-filter active" type="button" data-log-filter="all">
+            All <span class="log-filter-count" id="lfcAll">0</span>
+          </button>
+          <button class="log-filter" type="button" data-log-filter="error">
+            Errors <span class="log-filter-count log-filter-count-red" id="lfcErrors">0</span>
+          </button>
+          <button class="log-filter" type="button" data-log-filter="activity">
+            Activity <span class="log-filter-count" id="lfcActivity">0</span>
+          </button>
+          <button class="log-filter" type="button" data-log-filter="page">
+            Page <span class="log-filter-count" id="lfcPage">0</span>
+          </button>
+        </div>
+        <div class="log-actions">
+          <button id="downloadLogsBtn" class="log-action-btn" type="button" title="Download logs as a .txt file" aria-label="Download logs as a text file">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          </button>
+          <input type="checkbox" id="logAutoScroll" checked hidden>
+          <button id="logFollowBtn" class="log-action-btn active" type="button" title="Auto-scroll to newest" aria-label="Toggle auto-scroll to newest" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="3" x2="12" y2="15"></line><polyline points="6 9 12 15 18 9"></polyline><line x1="5" y1="21" x2="19" y2="21"></line></svg>
+          </button>
+          <button id="copyLogsBtn" class="log-action-btn" type="button" title="Copy every log entry as plain text" aria-label="Copy all logs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          </button>
+          <button id="clearLogsBtn" class="log-action-btn log-action-danger" type="button" title="Delete all log entries (undoable for 5 seconds)" aria-label="Delete all logs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="log-search-row">
+        <div class="log-search-box">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted); flex-shrink: 0;" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input type="text" id="logSearch" class="log-search-input" placeholder="Search logs..." autocomplete="off" aria-label="Search logs">
+        </div>
+        <select id="logFilterSource" class="log-source-select" title="Filter by source" aria-label="Filter logs by source">
+          <option value="all">All sources</option>
+          <option value="page">Page only</option>
+          <option value="ext">Extension only</option>
+          <option value="run">Runs</option>
+          <option value="download">Downloads</option>
+          <option value="registry">Registry</option>
+          <option value="toggle">Toggles</option>
+          <option value="input">Input</option>
+          <option value="credits">Credits</option>
+        </select>
+      </div>
+
+      <span id="logCount" hidden>0</span>
+
+      <!-- Undo bar, shown for 5s after Delete -->
+      <div id="logUndoBar" style="display: none; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(255, 214, 10, 0.35); background: rgba(255, 214, 10, 0.12);">
+        <span style="font-size: 11px; color: var(--color-warning);" id="logUndoText">Logs deleted</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span id="logUndoCountdown" style="font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums;">5s</span>
+          <button id="logUndoBtn" type="button" style="padding: 3px 10px; font-size: 11px; font-weight: 500; border-radius: 6px; border: 1px solid var(--color-warning); background: transparent; color: var(--color-warning); cursor: pointer; font-family: inherit;">Undo</button>
+        </div>
+      </div>
+
+      <div id="logList" class="log-list"></div>
+
+      <div id="logEmptyState" class="log-empty-state">
+        No log entries yet. Everything the extension and the page do will appear here.
+      </div>
+
+      <div class="log-footnote">
+        Entries are kept for 24 hours, then removed automatically.
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS PAGE (gear icon in the header) -->
+  <div id="mainSettingsContainer" style="display: none;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <span style="font-size: 13px; font-weight: 500; color: var(--text-main); display: inline-flex; align-items: center; gap: 6px;">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 .33 1.82A1.65 1.65 0 0 0 9 4.6h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09A1.65 1.65 0 0 0 15 4.6h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        Settings
+      </span>
+      <button id="settingsDoneBtn" class="btn btn-outline btn-compact" style="padding: 5px 10px; font-size: 11px; height: auto;">
+        Done
+      </button>
+    </div>
+
+    <div class="card" style="padding: 10px;">
+      <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.5;">
+        Defaults applied to every new batch. Each batch keeps its own copy once submitted.
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 8px;">
+        <span class="toggle-label">Auto-Trim Silence (-45dB)</span>
+        <label class="switch">
+          <input type="checkbox" id="trimSilenceToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 8px;">
+        <span class="toggle-label">Auto-Rename Downloads</span>
+        <label class="switch">
+          <input type="checkbox" id="renameToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 2px;">
+        <span class="toggle-label">Batch Notifications</span>
+        <label class="switch">
+          <input type="checkbox" id="notificationsToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div style="font-size: 10px; color: var(--text-muted); line-height: 1.45; margin-bottom: 8px;">
+        Show a Windows notification when a batch finishes or stops out of credits. Click it to jump back to that Chrome profile.
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 2px;">
+        <span class="toggle-label"
+          title="Write the Auto Tag All script of each batch to fishflow/<prefix> - tagged.txt when the batch settles. Off by default.">Save Tagged Text</span>
+        <label class="switch">
+          <input type="checkbox" id="taggedTextToggle">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div style="font-size: 10px; color: var(--text-muted); line-height: 1.45; margin-bottom: 8px;">
+        Writes one .txt per batch with the tagged script, beside the audio files. Off by default.
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 8px;">
+        <span class="toggle-label"
+          title="While FishFlow is generating, disable TurboFlow Offline and TurboFlow Official if they are enabled, then re-enable only those after the run. On by default.">Disable conflicting extensions</span>
+        <label class="switch">
+          <input type="checkbox" id="disableConflictingToggle" checked
+            title="Disable TurboFlow Offline and Official during a run; restore them afterwards. Extensions you already disabled are left alone.">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 8px;">
+        <span class="toggle-label">Download Filter</span>
+        <select id="downloadFilterMode" class="input-field"
+          style="width: 170px; padding: 4px 8px; font-size: 12px; height: auto; background: rgba(0,0,0,0.4);">
+          <option value="cleanOnly" selected>Clean take only</option>
+          <option value="both">Both takes</option>
+        </select>
+      </div>
+
+      <div class="toggle-row" style="margin-bottom: 8px;">
+        <span class="toggle-label">Separator</span>
+        <select id="namingSeparator" class="input-field"
+          style="width: 170px; padding: 4px 8px; font-size: 12px; height: auto; background: rgba(0,0,0,0.4);">
+          <option value="dash" selected>Dash ( - )</option>
+          <option value="underscore">Underscore ( _ )</option>
+          <option value="dot">Dot ( . )</option>
+          <option value="none">None</option>
+        </select>
+      </div>
+
+    </div>
+
+      <div style="font-size: 10px; color: var(--text-secondary); text-align: center; line-height: 1.6;">
+        Credit cost is 1 per character of the submitted text. Auto Tag All's tags are part of that text.
+      </div>
+    </div>
+
+    <div class="card enforced-card" title="Rewritten on every request to fish.audio, so these cannot drift from a stale or hand-edited form.">
+      <div class="enforced-head">Enforced on every run</div>
+      <div id="enforcedAudioSettings" class="enforced-list">
+        Checking a fish.audio tab...
+      </div>
+    </div>
+
+
+  <div id="errorCard" class="error-card">
+    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+    <span id="errorMessage">Error text here</span>
+  </div>
+
+  <!-- Floating confirmations. One element, reused, so a burst of double-clicks
+       cannot stack up a queue of identical pills. Sits above everything and
+       never takes pointer events, so it can never swallow a click. -->
+  <div id="toastWrap" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Narrator listbox. Same floating panel the selects use (.ff-dd-panel), so
+       it reads at the same width, colour and shadow as the rows beside it.
+       Parented to <body> so the settings drawer cannot clip it. -->
+  <div id="narratorMenu" class="ff-dd-panel narrator-panel" role="listbox" aria-label="Narrator" aria-hidden="true"></div>
+
+  <script src="mammoth.browser.min.js"></script>
+  <script src="credits.js"></script>
+  <script src="narrators.js"></script>
+  <script src="popup.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,15 @@
+# Ignore release archives
+*.zip
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Agent / tooling state — never part of the extension or a release ZIP
+.workbuddy-ai/
+.claude/
+.playwright-mcp/
+
+# Dev caches
+__pycache__/
+node_modules/

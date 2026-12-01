@@ -1,0 +1,79 @@
+{
+  "manifest_version": 3,
+  "name": "FishFlow",
+  "version": "4.19.2",
+  "description": "FishFlow — batch generate and download Fish Audio TTS with text or file input",
+  "permissions": [
+    "activeTab",
+    "downloads",
+    "storage",
+    "sidePanel",
+    "management",
+    "notifications",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://fish.audio/*",
+    "https://api.fish.audio/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://fish.audio/app/text-to-speech/*"
+      ],
+      "js": [
+        "narrators.js",
+        "content.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://fish.audio/app/text-to-speech/*"
+      ],
+      "js": [
+        "page-hook.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://fish.audio/app/team-dashboard/*",
+        "https://fish.audio/app/team/*"
+      ],
+      "js": [
+        "team-snapshot.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://fish.audio/app/*"
+      ],
+      "js": [
+        "account-probe.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}
