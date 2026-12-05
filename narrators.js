@@ -14,9 +14,17 @@
 // avatar in icons/, and add a row here. Nothing else needs to change.
 (function (root) {
   const NARRATORS = [
-    // First row, so this is the default for a fresh install. fish.audio bills
-    // this voice at 1x credits — same as Alhaitham — and it is the voice the
-    // narration scripts are written for.
+    // First row, so this is the default for a fresh install. Avoid is the main
+    // storyteller — the voice the narration scripts are written for.
+    {
+      id: 'avoid',
+      name: 'Avoid',
+      modelId: '1895c0459f104f1d91303439cd03819e',
+      icon: 'icons/Avoid.png'
+    },
+    // Second row. The default from 4.12.10 to 4.20.0, because fish.audio bills
+    // it at 1x credits; a saved 'kurzgesagt' moves across to Avoid once, so it
+    // stays a deliberate pick from then on.
     {
       id: 'kurzgesagt',
       name: 'Kurzgesagt',
@@ -24,7 +32,7 @@
       icon: 'icons/Kurzgesagt.png'
     },
     // Default from 4.12.7 to 4.12.9, and still the fallback when a saved
-    // profile had it selected. Also 1x credits, so neither default costs more
+    // profile had it selected. Also 1x credits, so neither costs more
     // than the other.
     {
       id: 'alhaitham',

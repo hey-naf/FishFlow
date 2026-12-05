@@ -309,15 +309,28 @@ function simulateClick(element) {
   }
 }
 
-// Find download buttons dynamically and robustly across languages/formats
-function findDownloadButtons() {
+// Find download buttons dynamically and robustly across languages/formats.
+//
+// cardsOnly is what the chunk loop uses. The TTS player cards are the only place
+// a chunk's audio exists; the broad passes below also match the site's own
+// "Download" menu items and players from earlier generations, and one click on
+// any of those saved an unrelated file under the chunk's name.
+function findDownloadButtons(cardsOnly = false) {
   const list = [];
-  
+  const cardSelector = '[data-testid="tts-player-card"]';
+
   // Target exact Fish Audio TTS Player Card download buttons
-  document.querySelectorAll('[data-testid="tts-player-card"] button[aria-label="Download"]').forEach(el => {
+  document.querySelectorAll(
+    `${cardSelector} button[aria-label="Download"], ` +
+    `${cardSelector} button[aria-label*="download" i], ` +
+    `${cardSelector} button[title*="download" i], ` +
+    `${cardSelector} a[aria-label*="download" i]`
+  ).forEach(el => {
     if (!list.includes(el)) list.push(el);
   });
-  
+
+  if (cardsOnly) return list;
+
   const selectors = [
     'button[aria-label*="download" i]',
     'a[aria-label*="download" i]',
@@ -1203,6 +1216,229 @@ function orderDownloadTargets(buttons, existingCards) {
   return fresh.concat(ordered.filter((btn) => !fresh.includes(btn)));
 }
 
+// ---------------------------------------------------------------------------
+// BACKEND AUDIO CAPTURE (v4.20.0)
+// ---------------------------------------------------------------------------
+// Proven from the 4 Dec 2026 HAR (fish.audio manual voice generation and
+// download): POST https://api.fish.audio/task answers 200 with the finished MP3
+// in the response body and the task id in a `task-id` header. The bytes are the
+// same file the Download button later fetches from platform.r2.fish.audio — same
+// length, same ID3 tag, same ETag — so clicking Download was only ever a second,
+// race-prone way to obtain audio the page had already received.
+//
+// page-hook.js (MAIN world) reads that response and posts the bytes here. The
+// chunk loop arms a claim before clicking Generate, so the audio is tied to its
+// own chunk by arrival within the claim, not by whichever download event happens
+// to land first.
+const BACKEND_AUDIO_TIMEOUT_MS = 30000;
+// The page fires its second take of the same line about a second after the
+// first. "Both takes" waits this long for it, then saves what it has.
+const BOTH_TAKES_GRACE_MS = 4000;
+// A chunk's own second take can outlive its claim (the page sends its two POSTs
+// ~1.1 s apart, so the second one can resolve after the chunk moved on). The
+// request body carries the exact line, so a take whose line belongs to a chunk
+// that finished moments ago is that chunk's late take — never the next chunk's.
+const RECENT_CHUNK_TEXT_TTL_MS = 15000;
+const RECENT_CHUNK_TEXT_KEEP = 5;
+
+let taskClaim = null;          // { chunkNum, text, ticket, batchId, runId, armedAt, satisfied, audio[] }
+let lastTaskAudioNote = '';    // so a burst of stray captures is logged once
+let recentChunkTexts = [];     // { text, at } for chunks that just finished
+
+function normalizeTaskText(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+// Pure decision, so the claim rules can be tested without a page. 'stale' is an
+// answer that was already in flight before this claim existed; 'orphan' is a
+// late take that carries the line of the chunk that just finished.
+function taskAudioDecision(claim, capture, recent = recentChunkTexts) {
+  if (!claim) return 'ignore';
+  if (!capture || typeof capture.bytesBase64 !== 'string' || !capture.bytesBase64) return 'ignore';
+  if (typeof capture.at === 'number' && capture.at < claim.armedAt) return 'stale';
+  const wanted = normalizeTaskText(claim.text);
+  const cameAs = normalizeTaskText(capture.text);
+  // Only a not-yet-satisfied claim can take a take as primary, so this is the
+  // one place a stray answer could still be saved under the wrong name. If the
+  // line is the one that just finished, it is that chunk's second take.
+  if (!claim.satisfied && cameAs && wanted && cameAs !== wanted) {
+    const at = typeof capture.at === 'number' ? capture.at : Date.now();
+    for (const entry of recent) {
+      if (!entry || !entry.text || entry.text !== cameAs) continue;
+      if (at - entry.at > RECENT_CHUNK_TEXT_TTL_MS) continue;
+      return 'orphan';
+    }
+  }
+  if (!claim.satisfied) return 'primary';
+  if (claim.audio.length >= 2) return 'ignore';
+  if (!wanted || wanted !== cameAs) return 'ignore';
+  return 'extra';
+}
+
+function armTaskClaim(claim) {
+  taskClaim = Object.assign({}, claim, {
+    armedAt: Date.now(),
+    satisfied: false,
+    audio: [],
+    firstAt: 0
+  });
+  return taskClaim;
+}
+
+function releaseTaskClaim(claim) {
+  if (!claim || taskClaim !== claim) return;
+  // Remember what this chunk generated for a short while. Its own second take
+  // can still be in flight; without this it would become the next chunk's
+  // "primary" and be saved under that name.
+  const text = normalizeTaskText(claim.text);
+  if (text && claim.audio && claim.audio.length) {
+    const now = Date.now();
+    recentChunkTexts.push({ text, at: now });
+    const cutoff = now - RECENT_CHUNK_TEXT_TTL_MS;
+    recentChunkTexts = recentChunkTexts.filter((e) => e && e.at >= cutoff).slice(-RECENT_CHUNK_TEXT_KEEP);
+  }
+  taskClaim = null;
+}
+
+function handleTaskAudioCapture(data) {
+  const claim = taskClaim;
+  const decision = taskAudioDecision(claim, data);
+  if (decision === 'ignore' || decision === 'stale' || decision === 'orphan') {
+    const note = String(data.taskId || '') + ':' + String(data.byteLength || 0);
+    if (note !== lastTaskAudioNote) {
+      lastTaskAudioNote = note;
+      logEvent('info', 'page',
+        decision === 'orphan'
+          ? 'Ignored a late second take from the chunk that just finished'
+          : 'Ignored a captured generation that belongs to no pending chunk',
+        { taskId: data.taskId || '', bytes: data.byteLength || 0 });
+    }
+    return;
+  }
+
+  claim.audio.push({
+    bytesBase64: data.bytesBase64,
+    taskId: data.taskId || '',
+    text: data.text || '',
+    byteLength: data.byteLength || 0,
+    at: typeof data.at === 'number' ? data.at : Date.now()
+  });
+
+  if (decision === 'primary') {
+    claim.satisfied = true;
+    claim.firstAt = Date.now();
+    logEvent('success', 'download',
+      `Chunk ${claim.chunkNum}: audio captured from the backend response (${data.byteLength} bytes, task ${data.taskId || 'unknown'})`,
+      { chunk: claim.chunkNum, taskId: data.taskId || '', bytes: data.byteLength || 0 });
+  } else {
+    logEvent('info', 'download', `Chunk ${claim.chunkNum}: captured a second take from the backend`, {
+      chunk: claim.chunkNum, taskId: data.taskId || ''
+    });
+  }
+}
+
+// Resolves with 1 take (clean only) or 2 (both takes). The timeout is wall clock,
+// not a count of ticks, so a backgrounded tab cannot stretch it.
+function waitForCapturedAudio(claim, timeoutMs = BACKEND_AUDIO_TIMEOUT_MS, bothTakes = false) {
+  const wanted = bothTakes ? 2 : 1;
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      if (isStopped) {
+        clearInterval(timer);
+        reject(new Error('Automation stopped by user'));
+        return;
+      }
+      if (claim.audio.length >= wanted) {
+        clearInterval(timer);
+        resolve(claim.audio.slice(0, wanted));
+        return;
+      }
+      if (claim.audio.length > 0) {
+        // Both-takes mode: give the page's second take its short window, then
+        // save what actually arrived rather than stalling the chunk.
+        const waitedForSecond = Date.now() - claim.firstAt;
+        if (wanted === 1 || waitedForSecond >= BOTH_TAKES_GRACE_MS) {
+          clearInterval(timer);
+          resolve(claim.audio.slice(0, wanted));
+        }
+        return;
+      }
+      if (Date.now() - startedAt >= timeoutMs) {
+        clearInterval(timer);
+        reject(new Error(`No audio came back from the backend within ${Math.round(timeoutMs / 1000)}s`));
+      }
+    }, 200);
+  });
+}
+
+// Hand the bytes to the side panel, which owns trimming, the Audio Library, the
+// filename and the actual file write. The worker refuses to run with the panel
+// closed, so the panel is always there during a batch.
+function sendCapturedAudioToPanel(claim, takes) {
+  return new Promise((resolve, reject) => {
+    const message = {
+      action: 'backendAudio',
+      chunkNum: claim.chunkNum,
+      chunkText: claim.displayText || claim.text,
+      batchId: claim.batchId,
+      runId: claim.runId,
+      ticket: claim.ticket,
+      takes: takes.map((take, i) => ({
+        variant: String.fromCharCode(97 + i), // 'a', 'b'
+        taskId: take.taskId || '',
+        byteLength: take.byteLength || 0,
+        bytesBase64: take.bytesBase64
+      }))
+    };
+    try {
+      chrome.runtime.sendMessage(message, (res) => {
+        const err = chrome.runtime.lastError;
+        if (err) {
+          reject(new Error('The side panel did not take the audio: ' + err.message));
+          return;
+        }
+        if (!res || res.ok !== true) {
+          reject(new Error((res && res.reason) || 'The side panel could not save the audio'));
+          return;
+        }
+        resolve(res);
+      });
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+// page-hook.js cannot call into the extension, so it announces each captured
+// response with a window message. The payload carries its own marker, because a
+// WindowProxy compared across the two worlds is not a reliable identity check.
+window.addEventListener('message', (ev) => {
+  if (!ev || !ev.data) return;
+  if (ev.origin && ev.origin !== location.origin) return;
+  const d = ev.data;
+  if (!d || d.source !== 'fishflow-page-hook') return;
+  if (d.kind === 'task-audio') {
+    try {
+      handleTaskAudioCapture(d);
+    } catch (e) {
+      logEvent('error', 'page', 'Failed to take a captured generation', String(e && e.message ? e.message : e));
+    }
+  } else if (d.kind === 'task-audio-failed') {
+    logEvent('warn', 'page', 'Backend audio capture failed', {
+      reason: d.reason || 'unknown', taskId: d.taskId || '', textChars: (d.text || '').length
+    });
+  }
+});
+
+
+// ---------------------------------------------------------------------------
+// LEGACY FALLBACK: poll for the page's Download button
+// ---------------------------------------------------------------------------
+// Only reached when the backend capture above times out (a site change, or a tab
+// where the hook could not install). Kept unchanged so a broken hook degrades to
+// the old behaviour instead of failing every chunk.
+//
 // Poll for generation completion dynamically
 // 30s. Measured, not guessed: across the failure HAR, p50 was 4.0s and p90 was
 // 5.6s, and in the live activity log a healthy chunk goes from generate-click to
@@ -1273,8 +1509,9 @@ async function waitForNewDownloadButton(existingButtons, disabledExistingButtons
       // v3.5.0: no credit polling inside the 1.5s generation loop. The balance is
       // now read on page load, on panel open, and after each generation finishes.
 
-      // Find all current download buttons using our robust finder
-      const currentButtons = findDownloadButtons();
+      // Find all current download buttons using our robust finder. Card-only:
+      // a non-player "Download" control must never enter the target list.
+      const currentButtons = findDownloadButtons(true);
       
       // Look for target buttons that are enabled and are either new or were previously disabled
       const targetButtons = currentButtons.filter(btn => {
@@ -1434,6 +1671,7 @@ async function processChunk() {
   // flight until the finally at the bottom releases it.
   chunkBusy = true;
   let nextAction = null;
+  let claim = null; // the backend capture claim for this chunk, released in finally
 
   try {
     // Gate 1: before this chunk touches the editor.
@@ -1527,7 +1765,7 @@ async function processChunk() {
       if (isStopped || isPaused) return;
     }
 
-    const existingButtons = findDownloadButtons();
+    const existingButtons = findDownloadButtons(true);
     const disabledExistingButtons = existingButtons.filter(btn => btn.disabled || btn.hasAttribute('disabled') || btn.getAttribute('aria-disabled') === 'true');
 
     // Which player cards already existed before Generate. New cards hold this
@@ -1547,19 +1785,89 @@ async function processChunk() {
     // the page could have moved.
     if (!voiceGateOk(batchIndex)) return;
 
+    // The claim is armed BEFORE the click. POST /task returns the audio in its own
+    // response, and a short take can resolve in about a second, so a claim taken
+    // afterwards would miss the very response it was meant to catch.
+    const ticket = nextDownloadTicket(batchIndex);
+    claim = armTaskClaim({
+      chunkNum,
+      // `text` is what the page will send (tagged, if Auto Tag All ran), so a
+      // response can be matched to it. `displayText` stays the chunk as written:
+      // naming and the library must not pick up a tag as a filename.
+      text: textForChunk,
+      displayText: chunk,
+      ticket,
+      batchId: activeBatchId,
+      runId: activeRunId
+    });
+
     clickGenerate();
     logEvent('info', 'page', 'Clicked Generate Speech');
 
-    const newDownloadBtns = await waitForNewDownloadButton(existingButtons, disabledExistingButtons, 30000, existingCards);
-    // Generate has already been clicked, so credits are spent and an audio file is
-    // on its way. A pause here must NOT abandon the chunk: the audio would still
-    // arrive later and get named against whatever chunk the run had moved on to.
-    // Pause therefore takes effect between chunks, never mid-generation.
+    let captured = null;
+    let captureError = null;
+    try {
+      captured = await waitForCapturedAudio(claim, BACKEND_AUDIO_TIMEOUT_MS, activeDownloadFilter === 'both');
+    } catch (e) {
+      if (e && e.message === 'Automation stopped by user') throw e;
+      captureError = e;
+    }
+
+    // Generate has answered (or is not going to). The flag exists only to stop a
+    // second Generate click while one is in flight, so it must be released here —
+    // the legacy poll below used to be the only thing that cleared it.
+    generationInFlight = false;
+
+    // Since the click, credits are spent and an audio file is on its way. A pause
+    // here must NOT abandon the chunk. Pause therefore takes effect between
+    // chunks, never mid-generation.
     if (isStopped) return;
 
-    // Same gate before pulling the audio off the page. The wait above can sit for
-    // up to a minute, which is plenty of time for the extension to be switched off
-    // while the generation is still in flight.
+    // The wait above can sit for up to 30 seconds, which is plenty of time for the
+    // extension to be switched off while the generation is still in flight.
+    if (!ensureWorkerAlive()) {
+      reportChunkStatus(batchIndex, 'stopped');
+      return;
+    }
+
+    if (captured && captured.length) {
+      reportChunkStatus(batchIndex, 'downloading');
+      const saved = await sendCapturedAudioToPanel(claim, captured);
+      logEvent('success', 'download',
+        `Chunk ${chunkNum}: saved from the backend response${captured.length > 1 ? ` (${captured.length} takes)` : ''}`,
+        {
+          chunk: chunkNum,
+          takes: captured.length,
+          taskIds: captured.map((t) => t.taskId || '').join(','),
+          files: saved && saved.files ? saved.files.join(', ') : ''
+        });
+      chunkResults[currentChunkIndex] = { status: 'completed' };
+      await waitBetweenChunks(`after chunk ${chunkNum}`);
+      checkCreditsIfWatched(false);
+      currentChunkIndex++;
+      nextAction = 'go';
+      return;
+    }
+
+    // ---- legacy fallback ------------------------------------------------------
+    // No capture arrived. Rather than fail a chunk that may simply have outlived
+    // the wait, fall back to clicking the page's own Download button exactly as
+    // v4.19.3 did, and let the downloads pipeline name and trim it.
+    //
+    // The claim is released first: this chunk is now served by the download path,
+    // so an answer that arrives after the timeout belongs to nothing and is
+    // logged as ignored instead of being announced as captured.
+    releaseTaskClaim(claim);
+    if (captureError) {
+      logEvent('warn', 'download',
+        `Chunk ${chunkNum}: ${captureError.message} — falling back to the page's Download button`, {
+          chunk: chunkNum
+        });
+    }
+
+    const newDownloadBtns = await waitForNewDownloadButton(existingButtons, disabledExistingButtons, 30000, existingCards);
+    if (isStopped) return;
+
     if (!ensureWorkerAlive()) {
       reportChunkStatus(batchIndex, 'stopped');
       return;
@@ -1576,13 +1884,12 @@ async function processChunk() {
     // Register expected download in deterministic FIFO queue for background naming.
     // The ticket ties every file from this generation to this one slot: a repeat
     // download event can no longer be named after the following chunk.
-    const downloadTicket = nextDownloadTicket(batchIndex);
     notifyWorker({
       action: 'registerDownload',
       chunkNum: chunkNum,
       chunkText: chunk,
       variantsCount: variantsCount,
-      ticket: downloadTicket,
+      ticket: ticket,
       // Which batch owns this file. Carried here so a download that lands after the
       // batch was stopped can still be credited to the right chunk.
       batchId: activeBatchId,
@@ -1673,6 +1980,9 @@ async function processChunk() {
   } finally {
     // Released on every exit, including the early returns above and any throw.
     chunkBusy = false;
+    // The claim is only cleared when it is still this chunk's. A stray response
+    // that arrives after a failure must not be credited to the next chunk.
+    releaseTaskClaim(claim);
     // Dispatched from here, not after the block, so a `return` inside the catch
     // still hands the next chunk over. Calling it after the release means the next
     // chunk is not refused by its own guard.
@@ -1701,10 +2011,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // "Generate button not found" as the two loops fought over the same editor.
     // The worker is the queue owner and already refuses to launch in parallel; this
     // is the last line, here where the damage would actually happen.
+    //
+    // The check used to compare batch ids only, so relaunching the SAME batch (the
+    // automatic retry pass, or Stop then Start before the page had seen the stop)
+    // slipped through and reset those arrays under the chunk that was still
+    // generating. That chunk then registered its download against the reset state
+    // and the next number. Any launch while a chunk loop is live is now refused; a
+    // real restart arrives after stopRun has set isStopped, which clears `live`.
     const live = !isStopped && currentChunkIndex < chunks.length;
-    if (live && activeBatchId && message.batchId !== activeBatchId) {
+    if (live) {
       logEvent('error', 'run', `Refused a second run: "${activeBatchName}" is still running on this page`, {
-        running: activeBatchId, refused: message.batchId
+        running: activeBatchId, runningRun: activeRunId,
+        refused: message.batchId, refusedRun: message.runId
       });
       sendResponse({ ok: false, reason: 'already running', batchId: activeBatchId, runId: activeRunId });
       return false;

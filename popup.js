@@ -824,6 +824,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // the old default.
     'faaNarratorDefaultAlhaitham',
     'faaNarratorDefaultKurzgesagt',
+    'faaNarratorDefaultAvoid',
     'cachedCredits',
     'trimSilenceActive'
   ], async (result) => {
@@ -873,6 +874,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (selectedNarratorId === 'alhaitham') selectedNarratorId = Narrators.DEFAULT_ID;
         chrome.storage.local.set({
           faaNarratorDefaultKurzgesagt: true,
+          narratorId: selectedNarratorId
+        });
+      }
+      // 4.21.0: Avoid is the default storyteller now. Kurzgesagt was only ever
+      // the default, so a saved 'kurzgesagt' moves across once. This runs after
+      // the two migrations above, so a profile that still had Alhaitham lands on
+      // Avoid in one pass instead of stopping at Kurzgesagt. Anything else —
+      // Adrian, LUM3, OTHER, a model:<id> from a Proceeded mismatch and a
+      // Kurzgesagt picked after this version — is a real choice and stays.
+      if (result.faaNarratorDefaultAvoid !== true) {
+        if (selectedNarratorId === 'kurzgesagt') selectedNarratorId = Narrators.DEFAULT_ID;
+        chrome.storage.local.set({
+          faaNarratorDefaultAvoid: true,
           narratorId: selectedNarratorId
         });
       }
@@ -3133,6 +3147,86 @@ function handleContentMessages(message) {
     refreshQueue();
   }
 }
+
+// ---------------------------------------------------------------------------
+// BACKEND AUDIO (v4.20.0)
+// ---------------------------------------------------------------------------
+// fish.audio returns the finished take on POST api.fish.audio/task itself
+// (application/octet-stream, task id in the `task-id` header). page-hook.js reads
+// that response and the content script forwards the bytes here with the chunk
+// they belong to. The panel then does what it already did — trim, library, named
+// download — with no download event to race and no filename queue to fall out of
+// step with.
+const processedBackendTaskIds = new Set();
+
+function decodeBase64Audio(base64) {
+  const binary = atob(String(base64 || ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function handleBackendAudio(message, sendResponse) {
+  const takes = Array.isArray(message.takes) ? message.takes : [];
+  if (!takes.length) {
+    sendResponse({ ok: false, reason: 'no audio in the message' });
+    return;
+  }
+  const trimActive = trimSilenceToggle ? trimSilenceToggle.checked : true;
+  const files = [];
+
+  try {
+    for (const take of takes) {
+      const taskId = String((take && take.taskId) || '');
+      if (taskId && processedBackendTaskIds.has(taskId)) {
+        logEvent('warn', 'download', `Chunk ${message.chunkNum}: that take was already saved — skipped`, { taskId });
+        continue;
+      }
+
+      let bytes;
+      try {
+        bytes = decodeBase64Audio(take && take.bytesBase64);
+      } catch (e) {
+        throw new Error('the captured audio could not be decoded: ' + String((e && e.message) || e));
+      }
+      if (!bytes.length) throw new Error('the captured audio was empty');
+
+      const blob = new Blob([bytes], { type: (take && take.mime) || 'audio/mpeg' });
+      const claim = {
+        chunkNum: message.chunkNum,
+        variant: (take && take.variant) || 'a',
+        chunkText: message.chunkText || '',
+        batchId: message.batchId || null,
+        runId: message.runId || null,
+        ticket: message.ticket || null
+      };
+      const saved = await saveChunkAudio(claim, blob, { trim: trimActive });
+
+      if (taskId) {
+        processedBackendTaskIds.add(taskId);
+        if (processedBackendTaskIds.size > 200) {
+          processedBackendTaskIds.delete(processedBackendTaskIds.values().next().value);
+        }
+      }
+      files.push(saved.filename);
+      logEvent('info', 'download',
+        `Chunk ${message.chunkNum}: ${saved.filename} saved to the library, download started`, {
+          taskId, bytes: bytes.length, trimmed: trimActive, variant: saved.variant
+        });
+    }
+    sendResponse({ ok: true, files });
+  } catch (e) {
+    const reason = String((e && e.message) || e);
+    logEvent('error', 'download', `Chunk ${message.chunkNum}: could not save the captured audio`, reason);
+    sendResponse({ ok: false, reason });
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.action !== 'backendAudio') return false;
+  handleBackendAudio(message, sendResponse);
+  return true; // async: the response arrives after trimming and the download starts
+});
 
 function resetUI() {
   isRunning = false;
@@ -5909,6 +6003,68 @@ let currentActiveProcessingText = '';
 let latestDownloadTicket = null;
 const consumedDownloadTickets = new Set();
 
+// Resolve a raw download to its chunk the moment Chrome announces it.
+//
+// The panel used to do this after fetching and trimming the audio. Trimming a
+// 30-second take takes longer than the chunk loop's gap to the next chunk, so by
+// then latestDownloadTicket belonged to chunk N+1: chunk N's bytes were saved
+// under chunk N+1's name, and chunk N+1's own download was then dropped as a
+// "repeat event" of an already-used ticket. That is the "chunk 2 holds chunk 1's
+// audio" report, with chunk 1 left on "Working" because its proof never arrived.
+// A download's identity is known at onCreated, so it is claimed here, before the
+// first await, and the rest of the handler only reads the claim.
+function claimPopupDownload() {
+  const ticket = latestDownloadTicket;
+  const ticketIndex = ticket && !consumedDownloadTickets.has(ticket)
+    ? popupExpectedDownloads.findIndex((e) => e.ticket === ticket)
+    : -1;
+  if (ticketIndex >= 0) return takePopupRegistration(popupExpectedDownloads[ticketIndex]);
+  if (ticket && consumedDownloadTickets.has(ticket)) return { duplicate: true };
+  if (popupExpectedDownloads.length > 0) return takePopupRegistration(popupExpectedDownloads[0]);
+  return null;
+}
+
+function takePopupRegistration(target) {
+  const claim = {
+    duplicate: false,
+    chunkNum: target.chunkNum,
+    variant: target.variantChar,
+    chunkText: target.chunkText,
+    batchId: target.batchId || null,
+    runId: target.runId || null,
+    ticket: target.ticket || null
+  };
+  target.variantChar = String.fromCharCode(target.variantChar.charCodeAt(0) + 1);
+  target.variantsRemaining -= 1;
+  if (target.variantsRemaining <= 0) {
+    const at = popupExpectedDownloads.indexOf(target);
+    if (at >= 0) popupExpectedDownloads.splice(at, 1);
+  }
+  if (target.ticket) {
+    consumedDownloadTickets.add(target.ticket);
+    if (consumedDownloadTickets.size > 200) {
+      consumedDownloadTickets.delete(consumedDownloadTickets.values().next().value);
+    }
+  }
+  return claim;
+}
+
+// Delete a raw download's file. chrome.downloads.erase() only clears history, so
+// a raw file that finished before the cancel landed stayed on disk next to its
+// trimmed replacement. removeFile() deletes the bytes and only works on a
+// completed download; the erase afterwards clears the entry.
+function removeRawDownloadFile(downloadId) {
+  const finish = () => chrome.downloads.erase({ id: downloadId }, () => { void chrome.runtime.lastError; });
+  if (typeof chrome.downloads.removeFile !== 'function') {
+    finish();
+    return;
+  }
+  chrome.downloads.removeFile(downloadId, () => {
+    void chrome.runtime.lastError;
+    finish();
+  });
+}
+
 // Intercept raw page downloads to trim silence before saving to disk & Audio Library
 if (chrome.downloads && chrome.downloads.onCreated) {
   chrome.downloads.onCreated.addListener(async (item) => {
@@ -5950,7 +6106,17 @@ if (chrome.downloads && chrome.downloads.onCreated) {
     handledDownloadIds.add(item.id);
 
     const isTrimActive = trimSilenceToggle ? trimSilenceToggle.checked : true;
-    
+
+    // Claim this download's chunk now, before the first await below. Everything
+    // that follows (fetch, decode, trim, distortion analysis, IndexedDB) can take
+    // longer than the gap to the next chunk, and the chunk loop does not wait for
+    // any of it.
+    let claim = null;
+    if (isTrimActive) {
+      claim = claimPopupDownload();
+      if (claim && claim.duplicate) return;
+    }
+
     if (isTrimActive) {
       // Cancel and erase the raw untrimmed download from the page.
       //
@@ -5962,170 +6128,167 @@ if (chrome.downloads && chrome.downloads.onCreated) {
       chrome.downloads.search({ id: item.id }, (found) => {
         const searchErr = chrome.runtime.lastError;
         if (searchErr || !found || !found.length) return;
-        if (found[0].state !== 'in_progress') return;
-        chrome.downloads.cancel(item.id, () => {
-          void chrome.runtime.lastError;
-          chrome.downloads.erase({ id: item.id }, () => { void chrome.runtime.lastError; });
-        });
+        const state = found[0].state;
+        if (state === 'in_progress') {
+          chrome.downloads.cancel(item.id, () => {
+            if (chrome.runtime.lastError) {
+              // It finished between the search and the cancel. Delete the raw file
+              // rather than leave an untrimmed copy beside the trimmed one.
+              removeRawDownloadFile(item.id);
+              return;
+            }
+            chrome.downloads.erase({ id: item.id }, () => { void chrome.runtime.lastError; });
+          });
+          return;
+        }
+        // Already finished or interrupted before the cancel could land.
+        if (state === 'complete') removeRawDownloadFile(item.id);
+        else chrome.downloads.erase({ id: item.id }, () => { void chrome.runtime.lastError; });
       });
 
       try {
         const resp = await fetch(item.url);
         const rawBlob = await resp.blob();
-
-        // Trim silence (-45dB)
-        const trimmedBlob = await trimSilenceFromAudioBlob(rawBlob, -45);
-        const analysis = await detectAudioDistortion(trimmedBlob);
-
-        // Get current chunk info from storage
-        const storageData = await new Promise(r => chrome.storage.local.get(['activeChunkNum', 'downloadPrefix', 'downloadCounter', 'downloadStartNumber', 'fileNamingMode', 'namingSeparator', 'faaBatches', 'faaActiveBatchId'], r));
-        
-        // Parse chunkIndex and variant deterministically from the registration
-        // that owns this generation. The FIFO fallback is only for older tabs
-        // that do not send a ticket; using the head of the queue for every raw
-        // download is how a repeat event stole the following chunk's name.
-        let chunkIdx = currentActiveProcessingChunk || storageData.activeChunkNum || storageData.downloadCounter || 1;
-        let variant = 'a';
-        let chunkPromptText = currentActiveProcessingText;
-        let namedTarget = null;
-
-        const ticketIndex = latestDownloadTicket && !consumedDownloadTickets.has(latestDownloadTicket)
-          ? popupExpectedDownloads.findIndex(e => e.ticket === latestDownloadTicket)
-          : -1;
-        if (ticketIndex >= 0) {
-          namedTarget = popupExpectedDownloads[ticketIndex];
-        } else if (latestDownloadTicket && consumedDownloadTickets.has(latestDownloadTicket)) {
-          // This generation already used its slot. A repeat event must not borrow
-          // the next chunk's name when that chunk's registration arrives later.
-          handledDownloadIds.add(item.id);
-          return;
-        } else if (popupExpectedDownloads.length > 0) {
-          namedTarget = popupExpectedDownloads[0];
-        }
-
-        if (namedTarget) {
-          chunkIdx = namedTarget.chunkNum;
-          variant = namedTarget.variantChar;
-          chunkPromptText = namedTarget.chunkText;
-          namedTarget.variantChar = String.fromCharCode(namedTarget.variantChar.charCodeAt(0) + 1);
-          namedTarget.variantsRemaining--;
-          if (namedTarget.variantsRemaining <= 0) {
-            const at = popupExpectedDownloads.indexOf(namedTarget);
-            if (at >= 0) popupExpectedDownloads.splice(at, 1);
-          }
-          if (namedTarget.ticket) {
-            consumedDownloadTickets.add(namedTarget.ticket);
-            if (consumedDownloadTickets.size > 200) {
-              consumedDownloadTickets.delete(consumedDownloadTickets.values().next().value);
-            }
-          }
-        } else if (item.filename) {
-          const match = item.filename.match(/_(\d{3})_([a-z])\./i) || 
-                        item.filename.match(/(\d{3})_([a-z])\./i) || 
-                        item.filename.match(/(\d+)_([a-z])\./i);
-          if (match) {
-            chunkIdx = parseInt(match[1], 10);
-            variant = match[2].toLowerCase();
-          }
-        }
-
-        const namingMode = storageData.fileNamingMode || (fileNamingModeSelect ? fileNamingModeSelect.value : 'custom');
-        const namingSep = storageData.namingSeparator || (namingSeparatorSelect ? namingSeparatorSelect.value : 'dash');
-        // The batch card is the promise the filename has to keep. If the stored
-        // prefix is missing but a batch is running with one, take the batch's —
-        // a file named 002.wav under a card reading "3. Part 1" is the exact bug
-        // this guards.
-        const runningBatch = (storageData.faaBatches || []).find(b => b && b.id === storageData.faaActiveBatchId);
-        const rawPrefix = storageData.downloadPrefix
-          || (runningBatch && (runningBatch.prefix || (runningBatch.settings && runningBatch.settings.prefix)))
-          || '';
-
-        let sep = '-';
-        if (namingSep === 'underscore') sep = '_';
-        else if (namingSep === 'dot') sep = '.';
-        else if (namingSep === 'none') sep = '';
-
-        let cleanPrefix = '';
-        if (namingMode === 'custom' && rawPrefix) {
-          cleanPrefix = sanitizePrefix(rawPrefix);
-        } else if (namingMode === 'prompt') {
-          const chunkObj = scriptChunks[chunkIdx - 1];
-          const chunkText = chunkPromptText || (chunkObj ? (typeof chunkObj === 'string' ? chunkObj : chunkObj.text || '') : '');
-          if (chunkText) {
-            cleanPrefix = chunkText.trim().split(/\s+/).slice(0, 3).join('_').replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]/g, '');
-          }
-        }
-
-        // Start Number offsets what is saved, not what the page calls the chunk.
-        const startNo = Math.max(1, parseInt(storageData.downloadStartNumber, 10) || 1);
-        const saveNum = startNo + Math.max(0, chunkIdx - 1);
-        const indexStr = String(saveNum).padStart(3, '0');
-        // First take is the plain name; a re-take appends its letter, matching
-        // what background.js writes: 018.wav, 018b.wav, 018c.wav.
-        const variantSuffix = variant === 'a' ? '' : variant;
-        let trimmedFilename = '';
-        if (cleanPrefix) {
-          trimmedFilename = `${cleanPrefix}${sep}${indexStr}${variantSuffix}.wav`;
-        } else {
-          trimmedFilename = `${indexStr}${variantSuffix}.wav`;
-        }
-
-        // Save trimmed version into IndexedDB Audio Library
-        await saveAudioToLibrary({
-          chunkIndex: saveNum,
-          variant: variant,
-          filename: trimmedFilename,
-          blob: trimmedBlob,
-          timestamp: Date.now(),
-          duration: analysis.duration,
-          distortionRegions: analysis.distortionRegions
+        const saved = await saveChunkAudio(claim, rawBlob, {
+          trim: true,
+          sourceFilename: item.filename
         });
-
-        if (isMainLibraryTab) {
-          renderAudioLibrary();
-        }
-
-        // Trigger download of the silence-trimmed WAV file. Register the exact
-        // name against this blob URL in the worker BEFORE starting the download:
-        // onDeterminingFilename then names it from its identity, not from a
-        // positional queue. The callback marks the registration as delivered.
-        const trimmedBlobUrl = URL.createObjectURL(trimmedBlob);
-        internalDownloadUrls.add(trimmedBlobUrl);
-        const finalName = DOWNLOAD_SUBDIR + trimmedFilename;
-        const startTrimmedDownload = () => chrome.downloads.download({
-          url: trimmedBlobUrl,
-          // The library keeps the bare name; the file on disk carries the folder.
-          filename: finalName,
-          conflictAction: 'uniquify'
-        }, (downloadId) => {
-          if (chrome.runtime.lastError) {
-            // Silence download creation errors
-          }
-          if (downloadId) {
-            handledDownloadIds.add(downloadId);
-          }
-        });
-
-        chrome.runtime.sendMessage({
-          action: 'registerNamedDownload',
-          url: trimmedBlobUrl,
-          filename: finalName,
-          ticket: (namedTarget && namedTarget.ticket) || latestDownloadTicket || null,
-          batchId: (namedTarget && namedTarget.batchId) || null,
-          runId: (namedTarget && namedTarget.runId) || null,
-          chunkNum: chunkIdx,
-          variant: variant
-        }, () => {
-          void chrome.runtime.lastError;
-          startTrimmedDownload();
-        });
-        
-        console.log(`[Popup] Replaced raw download with silence-trimmed WAV: ${trimmedFilename}`);
+        console.log(`[Popup] Replaced raw download with silence-trimmed WAV: ${saved.filename}`);
       } catch (err) {
         console.error('[Popup] Silence trimming replacement error:', err);
       }
     }
   });
+}
+
+// One place that turns raw generated audio into the file on disk and the Audio
+// Library entry. Two callers:
+//   * backendAudio (v4.20.0) — the MP3 taken straight from the POST /task
+//     response, which is the path a normal run uses;
+//   * the legacy downloads listener above — only when a capture timed out.
+// The chunk identity always arrives as `claim`. Nothing is inferred from a
+// download's position in a queue, and nothing waits on the next chunk's state.
+async function saveChunkAudio(claim, rawBlob, opts) {
+  opts = opts || {};
+  const trim = opts.trim !== false;
+  const ext = trim ? 'wav' : 'mp3';
+
+  // Trim silence (-45dB) and measure the result. Untrimmed audio still goes
+  // through the same naming and proof path, it just skips the two audio passes.
+  const finalBlob = trim ? await trimSilenceFromAudioBlob(rawBlob, -45) : rawBlob;
+  const analysis = trim
+    ? await detectAudioDistortion(finalBlob)
+    : { duration: 0, distortionRegions: [] };
+
+  const storageData = await new Promise(r => chrome.storage.local.get(['activeChunkNum', 'downloadPrefix', 'downloadCounter', 'downloadStartNumber', 'fileNamingMode', 'namingSeparator', 'faaBatches', 'faaActiveBatchId'], r));
+
+  let chunkIdx = claim && claim.chunkNum
+    ? claim.chunkNum
+    : (currentActiveProcessingChunk || storageData.activeChunkNum || storageData.downloadCounter || 1);
+  let variant = claim && claim.variant ? claim.variant : 'a';
+  let chunkPromptText = claim ? (claim.chunkText || currentActiveProcessingText) : currentActiveProcessingText;
+
+  // Only the legacy path can arrive without a claim, and then the page's own
+  // download name is the last clue left.
+  if ((!claim || !claim.chunkNum) && opts.sourceFilename) {
+    const match = opts.sourceFilename.match(/_(\d{3})_([a-z])\./i) ||
+                  opts.sourceFilename.match(/(\d{3})_([a-z])\./i) ||
+                  opts.sourceFilename.match(/(\d+)_([a-z])\./i);
+    if (match) {
+      chunkIdx = parseInt(match[1], 10);
+      variant = match[2].toLowerCase();
+    }
+  }
+
+  const namingMode = storageData.fileNamingMode || (fileNamingModeSelect ? fileNamingModeSelect.value : 'custom');
+  const namingSep = storageData.namingSeparator || (namingSeparatorSelect ? namingSeparatorSelect.value : 'dash');
+  // The batch card is the promise the filename has to keep. If the stored prefix
+  // is missing but a batch is running with one, take the batch's — a file named
+  // 002.wav under a card reading "3. Part 1" is the exact bug this guards.
+  const runningBatch = (storageData.faaBatches || []).find(b => b && b.id === storageData.faaActiveBatchId);
+  const rawPrefix = storageData.downloadPrefix
+    || (runningBatch && (runningBatch.prefix || (runningBatch.settings && runningBatch.settings.prefix)))
+    || '';
+
+  let sep = '-';
+  if (namingSep === 'underscore') sep = '_';
+  else if (namingSep === 'dot') sep = '.';
+  else if (namingSep === 'none') sep = '';
+
+  let cleanPrefix = '';
+  if (namingMode === 'custom' && rawPrefix) {
+    cleanPrefix = sanitizePrefix(rawPrefix);
+  } else if (namingMode === 'prompt') {
+    const chunkObj = scriptChunks[chunkIdx - 1];
+    const chunkText = chunkPromptText || (chunkObj ? (typeof chunkObj === 'string' ? chunkObj : chunkObj.text || '') : '');
+    if (chunkText) {
+      cleanPrefix = chunkText.trim().split(/\s+/).slice(0, 3).join('_').replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]/g, '');
+    }
+  }
+
+  // Start Number offsets what is saved, not what the page calls the chunk.
+  const startNo = Math.max(1, parseInt(storageData.downloadStartNumber, 10) || 1);
+  const saveNum = startNo + Math.max(0, chunkIdx - 1);
+  const indexStr = String(saveNum).padStart(3, '0');
+  // First take is the plain name; a re-take appends its letter, matching what
+  // background.js writes: 018.wav, 018b.wav, 018c.wav.
+  const variantSuffix = variant === 'a' ? '' : variant;
+  const filename = cleanPrefix
+    ? `${cleanPrefix}${sep}${indexStr}${variantSuffix}.${ext}`
+    : `${indexStr}${variantSuffix}.${ext}`;
+
+  await saveAudioToLibrary({
+    chunkIndex: saveNum,
+    variant: variant,
+    filename: filename,
+    blob: finalBlob,
+    timestamp: Date.now(),
+    duration: analysis.duration,
+    distortionRegions: analysis.distortionRegions
+  });
+
+  if (isMainLibraryTab) {
+    renderAudioLibrary();
+  }
+
+  // Register the exact name against this blob URL in the worker BEFORE starting
+  // the download: onDeterminingFilename then names it from its identity, not from
+  // a positional queue, and only a completed file marks the chunk done.
+  const blobUrl = URL.createObjectURL(finalBlob);
+  internalDownloadUrls.add(blobUrl);
+  const finalName = DOWNLOAD_SUBDIR + filename;
+  const startDownload = () => chrome.downloads.download({
+    url: blobUrl,
+    // The library keeps the bare name; the file on disk carries the folder.
+    filename: finalName,
+    conflictAction: 'uniquify'
+  }, (downloadId) => {
+    if (chrome.runtime.lastError) {
+      // Silence download creation errors
+    }
+    if (downloadId) {
+      handledDownloadIds.add(downloadId);
+    }
+  });
+
+  await new Promise((resolve) => {
+    chrome.runtime.sendMessage({
+      action: 'registerNamedDownload',
+      url: blobUrl,
+      filename: finalName,
+      ticket: claim ? claim.ticket : null,
+      batchId: claim ? claim.batchId : null,
+      runId: claim ? claim.runId : null,
+      chunkNum: chunkIdx,
+      variant: variant
+    }, () => {
+      void chrome.runtime.lastError;
+      startDownload();
+      resolve();
+    });
+  });
+
+  return { filename: filename, finalName: finalName, chunkIdx: chunkIdx, variant: variant };
 }
 
 /* --- Native Web Audio API Smart Silence Trimming & Pause Compression --- */

@@ -13,7 +13,10 @@ import { createWorker, makeBatch, within } from './harness.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONTENT = fs.readFileSync(path.resolve(HERE, '..', 'content.js'), 'utf8');
 const START = CONTENT.indexOf('function compareDocumentNewestFirst(');
-const END_MARK = 'async function waitForNewDownloadButton';
+// The slice used to run to waitForNewDownloadButton. v4.20.0 put the backend
+// audio capture between the two, and that block touches window/document at load,
+// so the boundary is the capture banner: everything before it is pure ordering.
+const END_MARK = '// BACKEND AUDIO CAPTURE (v4.20.0)';
 if (START < 0 || CONTENT.indexOf(END_MARK, START) < 0) throw new Error('download button ordering helpers not found');
 const HELPERS = CONTENT.slice(START, CONTENT.indexOf(END_MARK, START));
 const { orderDownloadTargets } = new Function(`${HELPERS}\nreturn { orderDownloadTargets };`)();

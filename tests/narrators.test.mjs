@@ -18,8 +18,10 @@ const ADRIAN = 'bf322df2096a46f18c579d0baa36f41d';
 const LUM3 = '88b5a20d3d564c51ad6171d54acbde77';
 const ALHAITHAM = '92a2600282e547f098b4a8de1bc9a44a';
 const KURZGESAGT = '289f9e644b2644f69e38b677d2b03ebe';
+const AVOID = '1895c0459f104f1d91303439cd03819e';
 
 test('catalog ids match the voices the user named', () => {
+  assert.equal(N.byId('avoid').modelId, AVOID);
   assert.equal(N.byId('kurzgesagt').modelId, KURZGESAGT);
   assert.equal(N.byId('alhaitham').modelId, ALHAITHAM);
   assert.equal(N.byId('sleepycat').modelId, SLEEPY);
@@ -27,14 +29,15 @@ test('catalog ids match the voices the user named', () => {
   assert.equal(N.byId('lum3').modelId, LUM3);
 });
 
-test('the default voice is the 1x-credit one', () => {
-  assert.equal(N.DEFAULT_ID, 'kurzgesagt');
-  assert.equal(N.list[0].id, 'kurzgesagt');
-  assert.equal(N.byId(N.DEFAULT_ID).modelId, KURZGESAGT);
+test('Avoid is the default storyteller, Kurzgesagt second', () => {
+  assert.equal(N.DEFAULT_ID, 'avoid');
+  assert.equal(N.list[0].id, 'avoid');
+  assert.equal(N.list[1].id, 'kurzgesagt');
+  assert.equal(N.byId(N.DEFAULT_ID).modelId, AVOID);
 });
 
 test('the bare page is refused for every catalog voice', () => {
-  for (const id of ['kurzgesagt', 'alhaitham', 'sleepycat', 'adrian', 'lum3']) {
+  for (const id of ['avoid', 'kurzgesagt', 'alhaitham', 'sleepycat', 'adrian', 'lum3']) {
     const v = N.checkVoiceUrl(N.byId(id).modelId, BASE);
     assert.equal(v.ok, false, id);
     assert.equal(v.reason, 'no-model', id);

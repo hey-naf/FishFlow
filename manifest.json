@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FishFlow",
-  "version": "4.19.2",
+  "version": "4.21.0",
   "description": "FishFlow — batch generate and download Fish Audio TTS with text or file input",
   "permissions": [
     "activeTab",

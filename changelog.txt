@@ -1,6 +1,105 @@
 FishFlow Changelog
 ==================
 
+Version 4.21.0 (2026-12-05)
+---------------------------
+- [NEW] **Avoid is the default storyteller.** It is the first row of the
+  narrator list and the voice a fresh install starts on,
+  `modelId=1895c0459f104f1d91303439cd03819e`, with its avatar at
+  `icons/Avoid.png`. Kurzgesagt is second in the list and still selectable.
+  The strict voice check covers it like every other catalog voice: a batch set
+  to Avoid only runs on a fish.audio page whose URL carries that modelId.
+- [CHANGE] **A saved Kurzgesagt moves to Avoid once.** Kurzgesagt was only ever
+  the default — nobody had to pick it — so the first open after this version
+  switches a stored `kurzgesagt` to `avoid`, behind a one-time
+  `faaNarratorDefaultAvoid` flag. A Kurzgesagt picked after this version stays,
+  as do Adrian, LUM3, OTHER and any `model:<id>` left by a Proceeded mismatch.
+  The Alhaitham and Kurzgesagt migrations above it still run first, so an old
+  profile that had Alhaitham lands on Avoid in the same pass.
+
+Version 4.20.0 (2026-12-05)
+---------------------------
+- [NEW] **The audio now comes from the backend response, not from a Download
+  click.** The 4 Dec 2026 HAR of a manual generation shows the whole flow:
+  `POST https://api.fish.audio/task` answers 200 with
+  `content-type: application/octet-stream`, the finished take in the body
+  (51,059 bytes for 3.2 s) and the task id in a `task-id` response header. The
+  Download button's file comes from `platform.r2.fish.audio/tasks/<date>/<task-id>.mp3`
+  and is byte-for-byte the same audio (all four takes in the HAR hash identically
+  to their R2 files). The site's own client (`assets/task-tts-*.js`) was read too:
+  it calls `fetch('/task', { method: 'POST', body: JSON.stringify({...}) })` and
+  consumes the reply as a stream, so a fetch hook is the right place and
+  `Response.clone()` leaves the page's stream untouched. The extension no longer
+  fishes the file out of the downloads system: page-hook.js reads the generation
+  response itself and hands the bytes to the content script, which passes them to
+  the panel with the chunk they belong to.
+- [NEW] **A claim is armed before Generate is clicked.** The response carries
+  `parameters.text`, the exact line that was sent, so a take belongs to the chunk
+  that asked for it — the first answer after the claim is that chunk's take, not
+  whichever download event lands first. A response that arrives before the claim,
+  or that carries the line of the chunk that just finished, is ignored and logged
+  rather than guessed at. Naming still uses the chunk as written, so an Auto Tag
+  prefix can never become part of a filename.
+- [NEW] **The chunk loop waits for the audio.** Generate → response → trim →
+  library → named file now happens inside one chunk's turn. The old flow clicked
+  Download, moved on after a fixed 1.2 s, and let a separate pipeline catch up —
+  which is what put one chunk's bytes under another chunk's name.
+- [NEW] **"Both takes" is real now.** The page fires two generations for one
+  click (two identical POSTs about a second apart, two player cards). Clean take
+  only uses the first; Both takes saves both, as `_a`/`_b`, waiting a short grace
+  period for the second response.
+- [FIX] **A late second take can no longer become the next chunk's audio.** The
+  page sends its two POSTs about 1.1 s apart, so the second answer can resolve
+  after the chunk has moved on. A finished chunk's line is now remembered for
+  15 s, and a take carrying that line is logged as its late take instead of being
+  granted as the next chunk's first take. Two consecutive chunks with the same
+  line still work: the current claim's own line always wins.
+- [FIX] Trim Silence off now still stores an entry in the Audio Library, and the
+  file keeps its `.mp3` extension; previously that path bypassed the panel
+  entirely and saved whatever name Chrome's download suggested.
+- [KEEP] **If no capture arrives within 30 s the chunk falls back to the page's
+  own Download button**, exactly as 4.19.3 did, with a warning in the log. A site
+  change that defeats the hook therefore degrades to the old behaviour instead of
+  failing every chunk.
+- [TEST] tests/backend-audio.test.mjs pins the claim rules (primary / extra /
+  stale / orphan / ignored), the whitespace-tolerant text match, the
+  arm-before-click order, the wall-clock timeout, the task-id read, the base64
+  round-trip, the shared save path, drives the real arm → capture → wait chain,
+  and runs the shipped page hook against a stub page to prove it posts the bytes
+  and leaves the page's own stream readable. Suite 190/190.
+
+Version 4.19.3 (2026-12-04)
+---------------------------
+- [FIX] **A trimmed file can no longer be saved under the next chunk's name.**
+  The panel resolved a raw download's ticket only after fetching, decoding,
+  trimming and analysing the audio. On a 30-second take that work outlasts the
+  loop's gap to the next chunk, so chunk N's bytes were named as chunk N+1, and
+  chunk N+1's own download was then refused as a "repeat event" of an
+  already-used ticket. That is the reported "chunk 2's file is chunk 1's audio",
+  with chunk 1 stuck on "Working" because its proof of download never arrived.
+  The ticket is now claimed synchronously, in the same tick Chrome announces the
+  download, before the first await; the rest of the handler reads only that claim.
+- [FIX] **Only player-card Download buttons are clicked.** findDownloadButtons()
+  also matched any button or link whose label, title or text said "download", so
+  the site's own menu items and players from earlier generations could enter the
+  target list and be clicked under a chunk's name. While the TTS cards exist the
+  chunk loop now asks for card buttons only (`findDownloadButtons(true)`); the
+  broad scan remains as the fallback for a page with no card.
+- [FIX] **A second runBatch is refused while a chunk loop is live.** The guard
+  compared batch ids only, so relaunching the SAME batch (the automatic retry
+  pass, or Stop then Start before the page had seen the stop) reset chunks,
+  currentChunkIndex and chunkResults under the chunk that was still generating.
+  That chunk then registered its download against the reset state and the next
+  number. Any launch while a loop is live is now refused; a real restart arrives
+  after stopRun has set isStopped, which clears `live`.
+- [FIX] A raw download that finished between the state check and
+  chrome.downloads.cancel() is now deleted with removeFile() instead of being
+  left untrimmed beside the trimmed copy, and that cancel failure is handled
+  without the unchecked "Download must be in progress" error.
+- [TEST] tests/download-claim.test.mjs pins the claim-before-trim order, the
+  repeat-event refusal, the FIFO fallback, the card-only target list and the
+  live-run guard. Suite 170/170.
+
 Version 4.19.2 (2026-11-30)
 ---------------------------
 - [FIX] The "Retry failed" button on a running batch is greyed out instead of

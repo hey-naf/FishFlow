@@ -5,10 +5,22 @@
 // its own copy of the global. Declaring this script with "world": "MAIN" puts it
 // in the same context as the site's code, so the patch below actually applies.
 //
-// Why patch the request instead of clicking the UI: these values must be right on
-// EVERY run. The page keeps them in its own draft state, which can be stale, reset
-// by a reload, or changed by hand. Rewriting the outgoing payload makes the
-// guarantee independent of what the form currently displays.
+// Two jobs, both proven from HAR captures rather than assumed:
+//
+// 1. Rewrite the outgoing audio settings (below). These values must be right on
+//    EVERY run, and the page keeps them in its own draft state, which can be
+//    stale, reset by a reload, or changed by hand.
+//
+// 2. Hand the generated audio itself to the extension. In the 4 Dec 2026 capture
+//    (fish.audio manual voice generation and download), POST api.fish.audio/task
+//    answers 200 with content-type application/octet-stream and the complete MP3
+//    in the body (51,059 bytes, ~3.2 s of audio), plus a `task-id` response
+//    header. The bytes are identical to what the Download button later fetches
+//    from platform.r2.fish.audio (same length, same ID3 tag, same ETag). So the
+//    audio does not have to be fished out of the downloads system at all: it
+//    arrives in the same response as the generation, already tied to the request
+//    that was made. That removes the whole class of "the file got named after the
+//    next chunk" bugs, because there is no separate download event to race.
 (() => {
   'use strict';
 
@@ -159,30 +171,145 @@
     return out;
   }
 
+  // ---- generated audio capture ------------------------------------------
+  // POST /task answers with the MP3 itself. The extension needs those bytes, but
+  // the page needs the same Response untouched, so the patch tees it: clone()
+  // must be called before the page reads the body, and the clone is read here in
+  // the background. Reading the clone does not disturb the original stream.
+  const TASK_AUDIO_SOURCE = 'fishflow-page-hook';
+
+  // The request body names the text that was generated. The content script put
+  // that exact text in the editor, so it is the one field that can tie a response
+  // back to the chunk that asked for it without relying on arrival order.
+  function taskTextFromBody(raw) {
+    if (typeof raw !== 'string' || !raw) return '';
+    try {
+      const parsed = JSON.parse(raw);
+      const p = parsed && parsed.parameters;
+      return p && typeof p.text === 'string' ? p.text : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // btoa() takes a binary string, and String.fromCharCode.apply on a 50 KB array
+  // would blow the argument limit, so encode in slices.
+  function bytesToBase64(bytes) {
+    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let out = '';
+    const STEP = 0x8000;
+    for (let i = 0; i < view.length; i += STEP) {
+      out += String.fromCharCode.apply(null, view.subarray(i, i + STEP));
+    }
+    return btoa(out);
+  }
+
+  function announce(kind, payload) {
+    try {
+      window.postMessage(Object.assign({
+        source: TASK_AUDIO_SOURCE,
+        kind,
+        at: Date.now()
+      }, payload), location.origin);
+    } catch (e) { /* reporting is best effort */ }
+  }
+
+  function handOffTaskAudio(taskId, text, bytes) {
+    if (!bytes || !bytes.byteLength) {
+      announce('task-audio-failed', { taskId, text, reason: 'empty response body' });
+      return;
+    }
+    // A TTS take is tens of kilobytes. This cap only exists so a wrong match
+    // (a future non-audio endpoint) cannot push a huge buffer through the page.
+    if (bytes.byteLength > 32 * 1024 * 1024) {
+      announce('task-audio-failed', { taskId, text, reason: 'response too large: ' + bytes.byteLength + ' bytes' });
+      return;
+    }
+    announce('task-audio', {
+      taskId,
+      text,
+      bytesBase64: bytesToBase64(bytes),
+      byteLength: bytes.byteLength
+    });
+  }
+
+  // The page may consume the response as a stream, so the clone is taken in the
+  // first microtask after the response resolves — before the caller's own .then.
+  function captureTaskResponse(promise, requestText) {
+    try {
+      promise.then((res) => {
+        try {
+          if (!res) return;
+          const taskId = ((res.headers && res.headers.get && res.headers.get('task-id')) || '').trim();
+          if (res.status !== 200) {
+            // Generate was rejected. Say so instead of letting the extension wait
+            // out its 30s for audio that is never coming.
+            announce('task-audio-failed', {
+              taskId,
+              text: requestText,
+              reason: 'POST /task answered HTTP ' + res.status
+            });
+            return;
+          }
+          const type = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+          if (!/octet-stream|audio\//i.test(type)) {
+            announce('task-audio-failed', {
+              taskId,
+              text: requestText,
+              reason: 'unexpected response type: ' + (type || 'none')
+            });
+            return;
+          }
+          const clone = res.clone();
+          clone.arrayBuffer().then((buf) => handOffTaskAudio(taskId, requestText, buf))
+            .catch((e) => announce('task-audio-failed', {
+              taskId, text: requestText, reason: String((e && e.message) || e)
+            }));
+        } catch (e) {
+          announce('task-audio-failed', {
+            taskId: '', text: requestText, reason: String((e && e.message) || e)
+          });
+        }
+      }, () => { /* the page's own failure is not ours to report */ });
+    } catch (e) { /* never break the request */ }
+  }
+
   // ---- fetch -------------------------------------------------------------
   const nativeFetch = window.fetch;
   if (typeof nativeFetch === 'function') {
     window.fetch = function faaFetch(input, init) {
+      let outInit = init;
+      let kind = null;
+      let method = 'GET';
+      let bodyText = '';
       try {
         const url = typeof input === 'string' ? input
           : (input && typeof input.url === 'string' ? input.url : '');
-        const method = ((init && init.method) ||
+        method = ((init && init.method) ||
           (input && input.method) || 'GET').toUpperCase();
+        kind = classify(url);
+        bodyText = init && typeof init.body === 'string' ? init.body : '';
 
-        if ((method === 'PUT' || method === 'POST') && init && typeof init.body === 'string') {
+        if ((method === 'PUT' || method === 'POST') && bodyText) {
           const report = [];
-          const rewritten = rewriteBody(url, init.body, report);
+          const rewritten = rewriteBody(url, bodyText, report);
           if (rewritten !== null) {
             reportApplied(report);
+            bodyText = rewritten;
             // init is the caller's object; copy before touching it.
-            const nextInit = Object.assign({}, init, { body: rewritten });
-            return nativeFetch.call(this, input, nextInit);
+            outInit = Object.assign({}, init, { body: rewritten });
           }
         }
       } catch (e) {
-        // Never let the patch break a request. Fall through untouched.
+        // Never let the patch break a request. The call below still goes out.
       }
-      return nativeFetch.apply(this, arguments);
+
+      // Exactly one call. Everything above only decided how to place it.
+      const response = nativeFetch.call(this, input, outInit);
+      if (kind === 'task' && method === 'POST') {
+        captureTaskResponse(response, taskTextFromBody(bodyText));
+      }
+      return response;
     };
   }
 
@@ -202,17 +329,44 @@
     };
 
     XHR.prototype.send = function faaSend(body) {
+      let outBody = body;
       try {
         if ((this.__faaMethod === 'PUT' || this.__faaMethod === 'POST') && typeof body === 'string') {
           const report = [];
           const rewritten = rewriteBody(this.__faaUrl, body, report);
           if (rewritten !== null) {
             reportApplied(report);
-            return nativeSend.call(this, rewritten);
+            outBody = rewritten;
           }
         }
       } catch (e) { /* fall through untouched */ }
-      return nativeSend.apply(this, arguments);
+
+      // Same audio capture as the fetch patch, for a page that uses XHR instead.
+      // There is no clone() here, but reading xhr.response does not consume it.
+      try {
+        if (classify(this.__faaUrl) === 'task' && this.__faaMethod === 'POST') {
+          const requestText = taskTextFromBody(outBody);
+          this.addEventListener('load', () => {
+            try {
+              if (this.status !== 200) return;
+              const res = this.response;
+              const taskId = String(this.getResponseHeader('task-id') || '').trim();
+              if (res instanceof Blob) {
+                res.arrayBuffer().then((buf) => handOffTaskAudio(taskId, requestText, buf)).catch(() => {});
+              } else if (res instanceof ArrayBuffer) {
+                handOffTaskAudio(taskId, requestText, res);
+              } else {
+                announce('task-audio-failed', {
+                  taskId, text: requestText,
+                  reason: 'XHR responseType did not expose the bytes (responseType=' + this.responseType + ')'
+                });
+              }
+            } catch (e) { /* ignore */ }
+          }, { once: true });
+        }
+      } catch (e) { /* ignore */ }
+
+      return nativeSend.call(this, outBody);
     };
   }
 
